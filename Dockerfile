@@ -2,6 +2,7 @@
 FROM node:24.22.1-alpine3.24 AS build
 WORKDIR /app
 ENV HUSKY=0
+COPY .node-version .nvmrc ./
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json vite.config.js ./
 COPY apps ./apps
 COPY packages ./packages
