@@ -1,0 +1,13 @@
+services:
+  static:
+    image: ${WORD_GPT_STATIC_IMAGE:-word-gpt-plus-static:local}
+    build:
+      context: .
+      target: static
+    ports:
+      - '127.0.0.1:${WORD_GPT_STATIC_PORT:-3000}:80'
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1/index.html']
+      interval: 15s
+      timeout: 5s
+      retries: 3

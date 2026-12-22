@@ -1,0 +1,41 @@
+Word GPT Plus
+
+Choose one of the two production manifests. They share an add-in ID.
+
+Instant Use
+  Install manifests/instant-use.xml in Word. It loads the hosted version.
+
+Self-hosted
+  Extract the entire ZIP. For a loopback HTTP site, install Node.js 24 and
+  run the following command in this directory.
+
+      node serve-local.mjs
+
+  Open the displayed address to check the page. Leave the process running
+  and install manifests/self-hosted.xml in Word. Press Ctrl+C to stop.
+  The default address is http://localhost:3000. If your organization
+  requires HTTPS, deploy the contents of taskpane/ to an HTTPS site and
+  generate a manifest with the matching origin. Serve only taskpane/.
+
+Open Connection in Word to set up a provider. The add-in sends requests
+directly to your chosen service. Keep personal keys out of these files.
+
+Setup instructions
+  https://github.com/Kuingsmile/word-GPT-Plus/blob/master/deployment/README.md
+
+使用说明
+
+两种部署方式使用相同的加载项 ID，请选择一种安装。
+
+直接使用
+  在 Word 中安装 manifests/instant-use.xml，加载托管版本。
+
+自行部署
+  请完整解压 ZIP。若使用本机 HTTP 服务，请安装 Node.js 24，
+  在此目录中运行 node serve-local.mjs，打开终端显示的网址并确认页面可用。
+  保持终端运行，在 Word 中安装 manifests/self-hosted.xml。
+  默认地址为 http://localhost:3000。按 Ctrl+C 停止服务。
+  如果组织要求 HTTPS，请仅将 taskpane/ 下的文件部署到 HTTPS 站点根目录，
+  并生成与站点地址匹配的清单。
+
+在 Word 的连接设置中配置模型。请求将直接发往所选服务，请勿将个人密钥写入这些文件。

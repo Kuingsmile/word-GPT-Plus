@@ -2,6 +2,8 @@ name: CI
 
 on:
   push:
+    branches:
+      - '**'
   pull_request:
   workflow_dispatch:
 
@@ -11,14 +13,29 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    env:
+      HUSKY: '0'
     steps:
+      - name: Set build output directory
+        shell: bash
+        run: |
+          scratch_root="$RUNNER_TEMP/word-gpt-plus-verification"
+          mkdir -p "$scratch_root"
+          echo "WORD_GPT_SCRATCH=$scratch_root" >> "$GITHUB_ENV"
+          echo "TMPDIR=$scratch_root" >> "$GITHUB_ENV"
+          echo "XDG_CACHE_HOME=$scratch_root/cache" >> "$GITHUB_ENV"
+          echo "npm_config_cache=$scratch_root/npm-cache" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v6
-        # Reads the exact pnpm version from package.json.
+        with:
+          dest: ${{ env.WORD_GPT_SCRATCH }}/tools/pnpm
+          package_json_file: package.json
       - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
-          cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm check
-      - run: pnpm build
+      - run: pnpm verify
+      - name: Exercise the production pane in Chrome
+        run: node --test --test-timeout=45000 tests/browser/taskpane.mjs

@@ -1,11 +1,14 @@
 .DS_Store
 node_modules
 /dist
+/release/generated/
 /docs
 
 # local env files
+.env
 .env.local
 .env.*.local
+/.local/
 
 # Log files
 npm-debug.log*

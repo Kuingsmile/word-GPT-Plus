@@ -1,11 +1,11 @@
 <div align="center">
   <a href="https://github.com/Kuingsmile/word-GPT-Plus">
-    <img src="./public/logo.svg" alt="Logo" height="100" >
+    <img src="./public/logo.svg" alt="Word GPT Plus 标志" height="100">
   </a>
 
   <h2 align="center">Word GPT Plus</h2>
   <p align="center">
-    将 AI 和 Agent 直接集成到 Microsoft Word
+    在 Microsoft Word 中使用 AI 与智能体提问、起草和修订文档
     <br />
     <a href="https://github.com/Kuingsmile/word-GPT-Plus/blob/master/LICENSE">
       <img src="https://img.shields.io/github/license/Kuingsmile/word-GPT-Plus?style=flat-square" alt="license" />
@@ -24,287 +24,346 @@
   </p>
 </div>
 
-简体中文 | [English](https://github.com/Kuingsmile/word-GPT-Plus/blob/master/README.md)
+简体中文 | [English](README.md) · [更新日志](CHANGELOG.md)
 
+<a id="简介"></a>
 ## 📋 简介
 
-Word GPT Plus 是一款将 AI 和 Agent 无缝集成到 Microsoft Word 中的插件，使您能够在文档中直接生成、翻译、总结和润色文本。增强您的写作流程，无需离开 Word 环境。
+Word GPT Plus 是一款开源的 Microsoft Word 加载项，将您自选的 AI 模型与文档智能体直接集成到 Word 任务窗中。无需离开 Word，即可就文档提问、起草和排版内容，或逐项审阅修改建议。向模型分享哪些文档内容、将哪些更改写入文档，始终完全由您掌控。
 
-![Image](https://github.com/user-attachments/assets/e5b077ca-b8d4-4e28-97c7-b708524e1188)
-
+<a id="功能特点"></a>
 ## ✨ 功能特点
 
-- **多平台支持**：
-  - **OpenAI**：最新GPT系列（兼容 DeepSeek 和其他 OpenAI 兼容接口）
-  - **Azure OpenAI**：完整的 Azure 集成，支持自定义部署名称
-  - **Google Gemini**：Gemini 3 Pro/Flash、Gemini 2.5 Pro/Flash、AQA
-  - **Ollama**：仅限本地部署时可用
-  - **Groq**：Llama 3.3/4、Qwen3、Kimi-K2 等
-  - 以上平台均支持自定义模型名称
+- **多平台直连支持**：
+  - **OpenAI**：原生 Responses API（默认预填可修改的模型名如 `gpt-5.4-mini`）以及自定义 OpenAI 兼容 Chat Completions 端点
+  - **Anthropic Claude**：使用 Anthropic API 密钥直连原生 Messages API
+  - **OpenRouter 与 DeepSeek**：内置预设端点与可编辑模型名称，开箱即用
+  - **Azure OpenAI**：支持自定义部署名称以及 Azure Responses / Chat Completions 协议
+  - **Google Gemini**：直连 Gemini API
+  - **Groq**：接入 Groq 高速推理接口
+  - **Ollama**：连接本机运行的本地模型，支持按需点击**列出已安装的模型**自动发现
+  - 支持按配置自定义模型名称、端点地址、温度、上下文上限与最大输出 Token 数
 
-- **智能 Agent 模式**：
-  - **直接操作 Word 文档**：Agent 可以读取、写入和修改您的 Word 文档
-  - **多种内置工具**：网络查询和访问、插入文本、格式化内容、创建表格、管理书签、搜索替换等
-  - 多步骤推理，支持对话记忆
-  - 实时流式响应
-  - 思考过程可视化（可折叠显示）
+- **文档对话与多工作流**：
+  - 统一任务窗格内置四种工作流：**提问**、**草稿**、**提出编辑建议**与**智能体**
+  - 本地预览选区、文档分节或长文档窗口（每个正文窗口最多 192 段、单次最多 24 个内容块），提问和起草模式还提供只读的**全部段落文本**选项（最多 512 段 / 64 KiB）
+  - 实时流式输出，支持通过已核对的来源标记一键跳转回 Word 原文位置
+  - 对话历史支持搜索、重命名、导出下载以及从任意回复创建分支
 
-- **双模式切换**：
-  - **标准聊天**：快速问答和内容生成
-  - **Agent 模式**：高级文档操作，可使用内置工具
+- **可控的智能体（Agent）模式**：
+  - 内置 12 项涵盖通用计算、文档读取、编辑与排版的工具，可按需逐项开启或关闭
+  - 支持按标题或关键词检索长文档、查看表格单元格、读取批注和文档属性、准备文本/Markdown/样式修改并定位原文来源
+  - 灵活的执行策略：默认**应用前确认**，也可切换为**自动应用安全编辑**（仅自动应用未受保护正文中经核验的单行纯文本插入与替换）
+  - 内置**编辑历史**回执与实时撤销能力（**若未变动则撤销这些编辑**）
 
-- **快捷操作**：
-  - 一键翻译（支持 40+ 种语言）
-  - 文本润色和改进
-  - 学术写作增强
-  - 内容摘要生成
-  - 语法检查和修正
+- **安全审阅、排版与 Word 原生修订**：
+  - 逐条对比修改建议，支持编辑单条建议内容并勾选应用子集
+  - 在兼容的桌面版 Word 中，受支持的文本修改可生成 Word 原生**修订（Tracked Changes）**
+  - 支持整理标题、段落、列表与表格，内置样式配方一键规范格式
+  - 预览并将受支持的 Markdown（标题、列表、强调、表格、链接）转换为 Word 格式，或按纯文本插入
 
-- **自定义和灵活性**：
-  - 为每个提供商添加自定义模型
-  - 保存和管理自定义提示词
-  - 按提供商调整温度和最大令牌数
-  - 支持自定义 Base URL 和代理
-  - 本地存储保护隐私
-  - 多语言界面（English、简体中文）
+- **本地草稿、写作任务与参考来源**：
+  - 内置**本地草稿**编辑器（无需连接模型即可使用），支持本地生成并**下载 DOCX** / TXT / MD（只读文档下也可导出）
+  - 内置参数化**写作任务**（根据笔记起草、执行摘要、保留事实并精简、调整受众与语气、翻译、语法与校对、术语检查及报告/信函样式），支持自定义保存任务及导入/导出带版本的 JSON 配方包
+  - **参考来源**：支持粘贴文本或在本地读取未加密的 `.docx`、`.txt`、`.md` 文件，编辑摘录并在明确同意后分享给模型
 
-- **高级格式化**：
-  - **自动 Word 格式化**：插入聊天内容时自动应用适当的 Word 样式
-  - Markdown 解析并转换为 Word 格式
-  - 每条消息支持替换、追加或复制操作
+- **现代化体验与无障碍设计**：
+  - 专为窄幅 Word 任务窗格优化的简洁布局与键盘导航
+  - 完整双语界面（**简体中文**与 **English**）
+  - 外观主题支持**跟随系统**、**浅色**、**深色**与**高对比度**
+  - 基于浏览器 IndexedDB 本地存储，支持工作区备份导出与导入
 
-- **现代化用户体验**：
-  - 简洁的 Copilot 风格界面
-  - 实时流式响应
-  - 快速切换模型和提供商
-  - 随时中止生成
-
+<a id="开始使用"></a>
 ## 🚀 开始使用
 
 ### 环境要求
 
 #### 软件
 
-- Microsoft Word 2016/2019 零售版、Word 2021 或 Microsoft 365
-- [Edge WebView2 运行时](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)
-- Node.js 24.21.0 LTS / pnpm 12.11.2（仅用于自托管）
+- **Microsoft Word**：Windows、Mac 或网页版 Microsoft 365 Word，需支持 `WordApi 1.3` 及所需的核心 Office API。
+  - 网页版 Word 在所需 API 可用时支持文档读取与预览。
+  - 应用编辑与原生修订需要兼容的桌面版 Word，并支持 `WordApi 1.6`、`WordApiDesktop 1.4` 以及对应操作所需的 API（[Word API 要求集](https://learn.microsoft.com/en-us/office/dev/add-ins/reference/requirement-sets/word-api-requirement-sets)）。
+- **[Edge WebView2 运行时](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)**（Windows）
+- **Node.js 24**（`24.22.1`）与 **pnpm 12**（`12.11.2`）（仅本地自托管或源码构建时需要）
 
-> **注意**：仅适用于 .docx 文件（不兼容旧版 .doc 格式）
+> **注意**：仅适用于 `.docx` 文件（不兼容旧版 `.doc` 格式）。
 
 #### API 访问
 
-- **OpenAI**：从 [OpenAI Platform](https://platform.openai.com/account/api-keys) 获取 API 密钥
-- **Azure OpenAI**：在 [Azure OpenAI Service](https://go.microsoft.com/fwlink/?linkid=2222006) 申请访问权限
-- **Google Gemini**：从 [Google AI Studio](https://developers.generativeai.google/) 请求 API 访问
-- **Groq**：从 [Groq Console](https://console.groq.com/keys) 获取 API 密钥
+准备好模型名称以及对应服务商的 API 密钥：
 
+- **OpenAI**：从 [OpenAI Platform](https://platform.openai.com/account/api-keys) 获取 API 密钥
+- **Anthropic Claude**：从 [Anthropic Console](https://console.anthropic.com/) 获取 API 密钥（[Claude 模型列表](https://platform.claude.com/docs/en/models/overview)）
+- **OpenRouter**：在 [OpenRouter](https://openrouter.ai/models) 查看模型并获取密钥
+- **DeepSeek**：从 [DeepSeek API 文档](https://api-docs.deepseek.com/zh-cn/) 获取 API 密钥
+- **Azure OpenAI**：在 [Azure OpenAI Service](https://go.microsoft.com/fwlink/?linkid=2222006) 申请访问权限
+- **Google Gemini**：从 [Google AI Studio](https://aistudio.google.com/apikey) 获取 API 密钥
+- **Groq**：从 [Groq Console](https://console.groq.com/keys) 获取 API 密钥
+- **Ollama**：使用 [Ollama](https://ollama.com/) 在本机运行本地模型（无需 API 密钥）
+
+<a id="安装说明"></a>
 ## 💻 安装说明
 
-选择最适合的安装方式：
+请根据需求选择安装方式。托管版与自托管版清单共享同一个加载项 ID，仅安装与您实际站点匹配的那一份即可。
 
-### 方式一：即刻使用
+### 方式一：即刻使用（推荐）
 
-*适合大多数用户，无需编写代码。*
+*适合大多数用户，直接加载 `https://word.msq.pub` 托管版本，无需编写代码或构建。*
 
-可能会遇到CORS问题，无法解决时请使用自托管方式。
+1. 下载托管清单并保存为 `manifest.xml`：[下载 manifest.xml](https://raw.githubusercontent.com/Kuingsmile/word-GPT-Plus/master/release/instant-use/manifest.xml)（仓库路径：[release/instant-use/manifest.xml](release/instant-use/manifest.xml)）。
+2. 将其保存到计算机上的专用文件夹中（例如 Windows 下的 `C:\Users\username\Documents\WordGPT`）。
+3. 按照下方的 [旁加载插件](#旁加载插件) 步骤安装。安装后在 Word 中显示为 **Word GPT Plus**。
 
-1. 下载 `release/instant-use/manifest.xml` [manifest.xml](https://github.com/Kuingsmile/word-GPT-Plus/blob/master/release/instant-use/manifest.xml)。
-2. 将其保存到计算机上的专用文件夹中（例如：`C:\Users\username\Documents\WordGPT`）。
-3. 继续阅读下方的 [旁加载插件指南](#旁加载插件)。
-
-> **中国用户注意**：如果遇到连接问题，请尝试将 `msq.pub` 添加到您的代理规则，或使用自托管选项。
+> **中国用户注意**：如果访问 `word.msq.pub` 遇到网络问题，可尝试将 `msq.pub` 加入代理规则，或改用 [方式二：自托管](#方式二自托管高级)。
 
 ### 方式二：自托管（高级）
 
-*适合开发人员或需要私有后端的用户。*
+*适合开发者、纯本地环境或需要私有部署的团队。以下两种本机方式默认地址均为 `http://localhost:3000`。*
 
 <details>
-<summary><strong>Docker 部署</strong></summary>
+<summary><strong>发行版 ZIP（内置本地启动器，无需构建）</strong></summary>
 
-1. 拉取并运行 Docker 镜像：
+*需要 Node.js 24。*
+
+1. 从 [GitHub Releases](https://github.com/Kuingsmile/word-GPT-Plus/releases) 下载并完整解压发行版 ZIP。
+2. 在解压后的目录（包含 `START-HERE.txt`）打开终端并运行：
 
    ```bash
-   docker pull kuingsmile/word-gpt-plus
-   docker run -d -p 3000:80 kuingsmile/word-gpt-plus
+   node serve-local.mjs
    ```
 
-2. 下载 [manifest.xml](https://github.com/Kuingsmile/word-GPT-Plus/blob/master/release/self-hosted/manifest.xml)。
-3. 编辑 `manifest.xml`：将所有 `http://localhost:3000` 替换为您的服务器地址。
-4. 继续阅读下方的 [旁加载插件指南](#旁加载插件)。
+3. 保持终端运行，然后按照下方 [旁加载插件](#旁加载插件) 安装解压目录中的 `manifests/self-hosted.xml`。
 
 </details>
 
 <details>
-<summary><strong>源码构建</strong></summary>
+<summary><strong>Docker Compose 部署</strong></summary>
 
-*需要 Node.js 24.21.0 LTS / pnpm 12.11.2*
-
-Node 精确版本记录在 `.node-version`、`.nvmrc` 和 `package.json` 中，pnpm 版本记录在 `packageManager` 中；
-CI 和 Docker 使用相同版本。先安装指定 Node 版本（或运行 `nvm install` 和 `nvm use`），再执行以下命令。
-从 Yarn 迁移时先移除旧的 `node_modules` 目录。依赖变更后请提交 `pnpm-lock.yaml`。
-
-如果现有 `pnpm` 命令由 Corepack 管理，请先运行 `corepack disable pnpm`，再执行下方的 npm 安装命令。
-Corepack 0.36.0 仍使用旧入口 `bin/pnpm.cjs`，但 pnpm 12 已不再提供该文件。
-请通过 npm 直接安装指定 pnpm 版本，之后不要再运行 `corepack enable pnpm`。
-
-1. 克隆并启动项目：
+1. 克隆仓库并在运行 Word 的电脑上启动容器：
 
    ```bash
-   git clone https://github.com/Kuingsmile/Word-GPT-Plus.git
-   cd Word-GPT-Plus
-   npm install --global pnpm@12.11.2
+   git clone https://github.com/Kuingsmile/word-GPT-Plus.git
+   cd word-GPT-Plus
+   docker compose up --build
+   ```
+
+2. 按照下方 [旁加载插件](#旁加载插件) 安装 [自托管清单](release/self-hosted/manifest.xml)。
+3. 如需更改端口（例如 `WORD_GPT_STATIC_PORT=8080`），请运行 `pnpm manifest self-hosted http://localhost:8080` 生成对应清单。
+
+</details>
+
+<details>
+<summary><strong>源码构建与静态 HTTPS 托管</strong></summary>
+
+*需要 `package.json` 中指定的 Node.js 与 pnpm 版本。*
+
+1. 克隆仓库并构建静态产物：
+
+   ```bash
+   git clone https://github.com/Kuingsmile/word-GPT-Plus.git
+   cd word-GPT-Plus
    pnpm install --frozen-lockfile
    pnpm build
-   pnpm serve
    ```
 
-   开发时运行 `pnpm dev`，使用 `pnpm format` 格式化代码。提交前运行 `pnpm check`（格式、ESLint、
-   Stylelint、TypeScript 和循环依赖检查）以及 `pnpm build`，CI 也会执行相同的检查。
-   `pnpm cz` 使用 czg 并保留原有 emoji 提交规范；
-   `pnpm release --dry-run` 可预览发布结果。
+2. 将 `dist/` 目录下的所有文件发布到静态 HTTPS 站点的根路径。
+3. 为您的实际站点生成清单，并在 Word 中安装生成的 `release/generated/manifests/manifest-static.xml`：
 
-2. 使用 [自托管 manifest.xml](https://github.com/Kuingsmile/word-GPT-Plus/blob/master/release/self-hosted/manifest.xml)。
-3. 继续阅读下方的 [旁加载插件指南](#旁加载插件)。
-
-版本于 2026-10-13 根据官方 [Node 发布列表](https://nodejs.org/dist/index.json)、
-[Node 支持计划](https://github.com/nodejs/Release/blob/main/schedule.json)、
-[pnpm 元数据](https://registry.npmjs.org/pnpm/12.11.2) 和
-[Docker 镜像标签](https://github.com/docker-library/official-images/blob/master/library/node) 核验。
-依赖使用满足 peer 要求的稳定版本。由于 `typescript-eslint@8.71.2` 要求 TypeScript `<6.1.0`，
-TypeScript 保持在 `~6.0.3`。已弃用的 `lucide-vue-next` 替换为 `@lucide/vue`，移除未使用的
-Stylus、JSON5 和样式排序工具，并使用 czg 替代旧 Commitizen 依赖树。发布工具所需依赖均已显式声明。
+   ```bash
+   pnpm manifest static https://word.example.com
+   ```
 
 </details>
 
-<details>
-<summary><strong>部署到腾讯 EdgeOne</strong></summary>
-
-[![使用 EdgeOne Pages 部署](https://cdnstatic.tencentcs.com/edgeone/pages/deploy.svg)](https://edgeone.ai/pages/new?repository-url=https%3A%2F%2Fgithub.com%2FKuingsmile%2FWord-GPT-Plus%2Ftree%2Fmaster&build-command=pnpm%20build&output-directory=.%2Fdist&install-command=npm%20install%20--global%20pnpm%4012.11.2%20%26%26%20pnpm%20install%20--frozen-lockfile)
-
-执行安装命令前，请将部署环境的 Node.js 版本设置为 `24.21.0`。
-
-</details>
+更多部署说明请参阅 [构建和部署 Word GPT Plus](deployment/README.md#build-and-choose-a-manifest) 与 [Docker Compose](deployment/README.md#docker-compose)。
 
 ## 旁加载插件
 
-为了开始使用 Word GPT Plus，你需要将插件旁加载到 Microsoft Word 中。
+开始使用 Word GPT Plus 前，需要将 `manifest.xml` 旁加载到 Microsoft Word 中。
 
-你可以在下面的链接中找到微软提供的说明：[sideload office add-ins](https://learn.microsoft.com/en-us/office/dev/add-ins/testing/create-a-network-shared-folder-catalog-for-task-pane-and-content-add-ins)
+### Windows（共享文件夹目录）
 
-1. 打开你保存了 `manifest.xml` 文件的文件夹，例如 `C:\Users\username\Documents\WordGPT`.
-2. 右键点击文件夹打开菜单，选择 **属性**.
-3. 在 **属性** 对话框中，选择 **共享** 选项卡，然后选择 **共享**.
-![image](https://learn.microsoft.com/en-us/office/dev/add-ins/images/sideload-windows-properties-dialog.png)
-4. 在 **网络访问** 对话框中，添加你自己和任何你想要共享的其他用户，选择 **共享** 按钮，当你看到你的文件夹被共享的确认信息时，注意显示在文件夹名称后面的 **完整网络路径**.
-![image](https://learn.microsoft.com/en-us/office/dev/add-ins/images/sideload-windows-network-access-dialog.png)
-5. 在 Word 中打开一个新文档，选择 **文件** 选项卡，然后选择 **选项**.
-6. 选择 **信任中心**，然后选择 **信任中心设置** 按钮.
-7. 选择 **信任的目录**.
-8. 在 **目录 URL** 框中，输入 **完整网络路径**，然后选择 **添加目录**.
-9. 选择 **在菜单中显示** 复选框，然后选择 **确定**.
-![image](https://learn.microsoft.com/en-us/office/dev/add-ins/images/sideload-windows-trust-center-dialog.png)
-10. 关闭并重新启动 Word.
-11. 点击**插入** -> **获取加载项** -> **共享目录**，选择 **Word GPT**.
-12. 享受 Word GPT Plus 的强大功能吧！
-![image](https://user-images.githubusercontent.com/96409857/234744280-9d9f13cf-536b-4fb5-adfa-cbec262d56a2.png)
+微软官方说明：[通过网络共享文件夹旁加载 Office 加载项](https://learn.microsoft.com/en-us/office/dev/add-ins/testing/create-a-network-shared-folder-catalog-for-task-pane-and-content-add-ins)。
 
+1. 打开保存 `manifest.xml` 的文件夹（例如 `C:\Users\username\Documents\WordGPT`）。
+2. 右键点击该文件夹，选择 **属性**。
+3. 在 **属性** 对话框中切换到 **共享** 选项卡，点击 **共享**。
+   ![Windows 文件夹属性共享选项卡](https://learn.microsoft.com/en-us/office/dev/add-ins/images/sideload-windows-properties-dialog.png)
+4. 在 **网络访问** 对话框中添加您自己（及需要共享的其他用户），点击 **共享**，并记下文件夹名称下方显示的 **完整网络路径**。
+   ![Windows 网络访问共享路径](https://learn.microsoft.com/en-us/office/dev/add-ins/images/sideload-windows-network-access-dialog.png)
+5. 打开 Word 文档，点击 **文件 → 选项**。
+6. 选择 **信任中心**，再点击 **信任中心设置**。
+7. 选择 **受信任的加载项目录**（旧版界面中为 **信任的目录**）。
+8. 在 **目录 URL** 中填入上述 **完整网络路径**，点击 **添加目录**。
+9. 勾选 **在菜单中显示**，点击 **确定**。
+   ![Word 信任中心受信任的加载项目录](https://learn.microsoft.com/en-us/office/dev/add-ins/images/sideload-windows-trust-center-dialog.png)
+10. 关闭并重新启动 Word。
+11. 点击 **开始 → 加载项 → 更多加载项 → 共享文件夹**（或 **插入 → 获取加载项 → 共享目录**），选择 **Word GPT Plus** 并添加。
+12. 安装完成后，即可在 **开始** 选项卡中打开 **Word GPT Plus**。
+
+<details>
+<summary><strong>macOS</strong></summary>
+
+1. 将 `manifest.xml` 复制到 `~/Library/Containers/com.microsoft.Word/Data/Documents/wef/`（若 `wef` 目录不存在请先创建）。
+2. 完全退出并重新打开 Word。
+3. 在 **开始 → 加载项** 中选择 **Word GPT Plus**。
+
+</details>
+
+<details>
+<summary><strong>网页版 Word</strong></summary>
+
+1. 在网页版 Word 中打开文档。
+2. 点击 **开始 → 加载项 → 更多加载项**，若账户支持手动上传，选择 **上传我的加载项**。
+3. 上传 `manifest.xml`，随后在 **开始** 选项卡中打开 **Word GPT Plus**。
+
+</details>
+
+更多平台安装与排查步骤请参见 [各平台安装步骤](deployment/README.md#word-installation)。
+
+<a id="使用方法"></a>
 ## 📖 使用方法
 
-### 快速开始
+### 1. 连接模型
 
-进入 Word GPT Plus 后，点击主页的`设置`图标，配置您首选的 AI 提供商和 API 密钥。
+1. 打开窗格中的 **连接**，选择提供商：**OpenAI Responses**、**Anthropic Claude**、**OpenRouter**、**DeepSeek**、**OpenAI 兼容**、**Azure OpenAI**、**Gemini**、**Groq** 或 **Ollama**。
+2. 填写或确认模型名称（Azure 请填写部署名称）及所需 API 密钥。
+   - 连接本机 **Ollama** 时，可点击 **列出已安装的模型** 按需读取模型列表。请确保通过 `OLLAMA_ORIGINS` 允许当前加载项来源访问（详见 [HTTPS 与本地模型](deployment/README.md#https-and-local-models)）。
+   - 自托管或自定义端点需配置 CORS 允许加载项来源。
+3. 点击 **测试连接** 验证配置，再点击 **保存并使用模型** 返回对话。
+   - 新建的 **OpenAI Responses** 和 **Anthropic Claude** 配置默认开启工具调用；其他支持工具调用的模型可在 **模型选项** 中勾选 **此模型支持工具调用**。
+4. 可在输入框下方快速切换模型。其他提供商的历史消息与导入的对话默认保留在本地，仅当勾选 **包括来自其他提供商或导入的历史消息** 后才会随请求发送。
 
-### 双模式
+### 2. 文档工作流
 
-#### 聊天模式
+在 **对话** 中按需切换工作流：
 
-使用标准聊天模式进行：
+- **提问**：解释段落、回答文档相关问题，并通过已核对的来源标记定位原文。
+- **草稿**：将笔记整理为初稿、生成摘要或翻译文本，预览位置后以纯文本或 Markdown 格式插入 Word。
+- **提出编辑建议**：在保留事实的前提下生成结构化修改建议，便于逐条审阅。
+- **智能体**：让模型通过内置 Word 工具分步骤检索、读取并准备文档修改。
 
-- 快速问答和信息查询
-- 内容生成和头脑风暴
-- 语言翻译
-- 文本改进和润色
+**附带文档上下文：**
 
-只需输入您的消息并按 Enter 键。使用快捷操作按钮执行常见任务。
+1. 点击 **添加上下文 → 选中文本**（或选择某一节 / **文档正文**），点击 **预览** 在本地确认将读取的内容。
+2. 处理长文档时，每个正文窗口最多覆盖 192 个段落（单次最多选取 24 个内容块），支持检查覆盖范围、跳转到标题或按顺序浏览。
+3. 在 **提问** 与 **草稿** 模式下，还可在文档正文或分节中选择 **范围设置 → 全部段落文本**。每次发送前需先本地预览，按顺序读取纯段落文本（不含格式、对象、页眉、页脚与批注/脚注），上限为 512 段、每段 16,384 个 UTF-16 代码单元、JSON 总计 64 KiB。
+4. 点击 **发送** 将所选范围分享给模型，随时可移除上下文标签以停止附带。
 
-#### Agent 模式
+**审阅与应用结果：**
 
-Agent 模式通过 25+ 种专用工具让 AI 直接访问您的 Word 文档：
+- 在任意已完成的回复下方点击 **用作草稿**，即可在不改动原回复的情况下修改副本，支持下载或选择插入位置后点击 **审阅草稿插入**。
+- 审阅编辑建议时，可逐条对比、修改内容并仅勾选需要的更改应用，在兼容的桌面版 Word 中还可生成原生 **修订**。
 
-**通用工具：**
+### 3. 智能体模式（Agent）
 
-网页搜索默认关闭，需在 **设置 → 工具** 中启用 **搜索网页**。启用后，搜索词会发送至
-`https://ddgs.horosama.com/search/text`，该地址也会显示在设置旁。未配置工具偏好时保留其他默认工具；
-显式空列表会禁用该类别的全部工具，配置无效时不授予工具权限。每次模型调用和工具执行前都会重新检查权限，包括恢复的会话。
+选择 **智能体** 并搭配支持工具调用的模型。受支持的工具默认开启，可在 **已启用工具** 中按需逐项关闭。
 
-- 网络查询和访问
-- 数字计算
-- 日期获取
+**通用工具** *（无需选择 Word 范围即可使用）*：
 
-**文档读取工具：**
+- 获取当前日期和时间（UTC 或指定时区）
+- 计算十进制算术表达式
 
-- 获取选中文本或完整文档内容
-- 搜索特定文本
-- 获取文档属性和表格信息
+**文档读取工具**：
 
-**文档写入工具：**
+- 读取所选文档范围，并支持按标题或关键词跨窗口/分块搜索
+- 在 Word 中定位到已核对的来源标记
+- 查看简单表格维度与当前选中单元格内容
+- 读取文档属性（标题、主题、类别、关键词）
+- 读取所选范围内的批注及解决状态
 
-- 在特定位置插入、替换或追加文本
-- 创建带样式的格式化段落
-- 插入表格和列表
-- 添加书签和内容控件
+**文档编辑与排版工具**：
 
-**文档格式化工具：**
+- 基于核验后的段落提出文本编辑建议
+- 在所选段落处插入或替换纯文本或格式化 Markdown
+- 整理标题、内置段落样式、列表与缩进
+- 更新当前选中的表格单元格
+- 按您的执行策略应用已核验的编辑方案
 
-- 应用粗体、斜体、下划线和其他格式
-- 更改字体名称和样式
-- 清除格式
-- 搜索和替换文本模式
+**执行策略与安全保障：**
 
-**Agent 提示词示例：**
+- **应用前确认** *（默认）*：每次写入前可先审阅或修改预览，再选择应用或拒绝；智能体会接收结果并自动继续。一旦拒绝或写入结果不确定，本次任务将停止后续写入。
+- **自动应用安全编辑**：在未受保护的文档正文中自动应用经核验的单行纯文本插入和替换；删除、富文本、格式调整、修订与表格修改仍需您审阅。此选择保留至再次更改或重新加载窗格。
+- **编辑历史与撤销**：在 **编辑历史** 中查看每次操作的回执。只要 Word 仍能核验目标，即可点击撤销未发生变化的编辑（同一段落的多次编辑需从最新一次开始依次撤销），也可直接使用 Word 的撤销功能。
+- **运行配额**：单次任务最多运行 10 分钟、执行 64 步（每次模型请求与工具操作各计 1 步）。
 
-- "阅读整个文档并在开头创建摘要"
-- "将所有节标题格式化为标题 2 并设为蓝色"
-- "在第一个标题后插入解释主题的段落"
+**智能体提示词示例：**
 
-### 快捷操作
+- *“查找预算章节，总结核心数据，并为开头段落提出更精炼的修改建议。”*
+- *“读取当前范围内的批注，针对未解决的批注逐条提出编辑建议。”*
+- *“整理所选分节中的标题层级和项目符号列表。”*
 
-点击快捷操作按钮进行即时操作：
+### 4. 写作任务与配方
 
-- **🌐 翻译**：将选中文本翻译为您偏好的语言
-- **✨ 润色**：提高写作质量和清晰度
-- **📚 学术**：增强学术写作
-- **📝 总结**：创建简洁摘要
-- **✔️ 语法**：检查和修正语法
+点击 **+ → 写作任务** 选用可复用的提示词模板。在选择器中切换任务会保留已输入的参数，且不会覆盖您已经输入的消息（除非手动勾选替换）。
 
-### 自定义模型
+内置任务包括：
 
-对于每个 AI 提供商，您可以添加自定义模型：
+- **根据笔记起草** — 将零散笔记整理为适合目标读者的初稿
+- **执行摘要** — 在字数上限内提炼结论、风险与后续行动
+- **保留事实并精简** — 在不丢失事实和术语的前提下压缩篇幅
+- **调整受众与语气** — 按目标读者和语气改写，不改变原有承诺
+- **翻译** — 准确翻译并保留数字、姓名、日期与专业术语
+- **语法与校对** — 逐条列出语法和拼写修正并说明原因
+- **术语检查** — 对照首选术语表检查一致性
+- **报告样式 / 信函样式** — 在选定范围内一键规范内置 Word 样式
 
-1. 进入 设置 → 提供商 选项卡
-2. 选择您的提供商
-3. 输入自定义模型名称并点击添加
-4. 模型将出现在模型下拉列表中
+您还可以在 **偏好设置** 中保存自定义任务，以及导入或导出带版本的 JSON 配方包。
 
-### 配置提示
+### 5. 本地草稿与导出 Word 文档（DOCX）
 
-- **温度（Temperature）**：较低（0.3-0.5）用于事实性任务，较高（0.7-1.0）用于创意任务
-- **最大令牌数（Max Tokens）**：增加以获得更长响应，减少以获得简洁答案
-- **自定义 Base URL**：用于 OpenAI 兼容服务，如 DeepSeek
+- 打开 **+ → 本地草稿** 即可在不连接任何模型的情况下输入或粘贴文本，也可在任意回复下方点击 **用作草稿** 进行二次编辑。
+- 保留 **纯文本** 可原样保留文字与标点，切换到 **Markdown** 可预览标题、列表、强调、表格与链接。
+- 点击 **下载 DOCX** 在本地生成独立的 `.docx` 文件——即使当前文档为只读或无编辑权限也可使用；点击草稿标题栏下载图标可导出 `.txt` 或 `.md` 源文件。
+- 容量上限：导出的 DOCX 最多支持 32,768 个 UTF-16 代码单元和 512 个内容块；单次插入 Word 上限为 32,768 个代码单元和 256 个内容块。
+- 在同一对话中通过 **+ → 继续编辑本地草稿** 可恢复编辑。草稿修改仅保存在内存中，关闭窗格前请先下载，且本地草稿绝不会被添加到模型请求中。
 
+### 6. 参考来源
+
+1. 打开 **+ → 参考来源**，粘贴文本或点击 **打开本地文件**。
+2. 核对提取的文本，按需选择片段、修改标题和摘录，点击 **添加摘录**。
+3. 勾选要引用的摘录并明确允许向所选模型分享，然后在 **提问** 或 **草稿** 模式下发送。
+
+- **支持的文件**：不超过 8 MiB 的未加密 `.docx`（正文 XML 不超过 2 MiB）以及不超过 1 MiB 的 UTF-8 `.txt` / `.md` 文件。仅提取正文文本，不含排版、页眉、批注或嵌入媒体。
+- **上限**：最多添加 4 段摘录，每段不超过 8,192 个 UTF-16 代码单元（同时受请求总容量限制）。文件内容仅暂存于当前窗格，切换对话或关闭窗格后即清除。
+
+### 7. 配置建议
+
+- **温度（Temperature）**：留空则使用模型默认设置；事实性问答或编辑建议可调低（0.2–0.5），创意写作可适当调高（0.7–1.0）。
+- **Token 上限**：在 **连接** 中按模型分别设置上下文窗口与最大输出 Token 数。
+- **自定义 Base URL 与本地模型**：接入兼容接口时选择 **OpenAI 兼容** 并填写完整前缀（如包含 `/v1`）；本地服务需配置 CORS 允许加载项来源。
+- **语言与外观**：在 **偏好设置** 中随时切换简体中文/英语，以及跟随系统、浅色、深色或高对比度主题。
+
+<a id="隐私与安全"></a>
 ## 🔒 隐私与安全
 
-- **本地存储**：您的 API 密钥和自定义提示词存储在浏览器本地存储中（在 Word 插件环境内）。它们永远不会发送到我们的服务器。
-- **直接连接**：插件直接与 AI 提供商（OpenAI、Azure 等）或您的本地 Ollama 实例通信。除非您使用自定义代理，否则没有中间服务器处理您的数据。
+- **本地存储**：模型配置、偏好设置、任务配方与已保存的对话均存储在当前浏览器或 Word 用户配置的 IndexedDB（`WordGPTPlus` 工作区）中。
+- **密钥默认仅存内存**：新输入的 API 密钥默认仅保留在当前窗格内存中，只有勾选 **在此设备上记住 API 密钥** 才会持久保存。加载项所在站点的脚本可以访问已记住的密钥，请仅安装来自可信站点的清单。
+- **直连模型**：任务窗格直接向您选择的模型端点（或本机 Ollama）发起请求，没有中间应用服务器中转您的文档或密钥。
+- **备份与升级**：可在 **偏好设置 → 备份** 中导出和导入工作区备份（备份不含已保存的密钥、未发送的消息及手动修改的草稿）。升级部署前建议先导出备份以便回退。2.x 版本的数据与密钥保留在原存储中不受影响；首次使用新版工作区请在 **连接** 中配置模型。
 
-## 贡献
+详情请参阅 [隐私说明](public/PrivacyPage.html) 与 [备份与升级](deployment/README.md#backups-and-upgrades)。
 
-如果你希望贡献代码，请 fork 这个仓库并创建一个 pull request。
+## 🤝 贡献
 
-## License
+欢迎提交 Issue 反馈问题、提出建议或发起 Pull Request：[GitHub Issues](https://github.com/Kuingsmile/word-GPT-Plus/issues)。
 
-MIT License
+参与本地开发时，请使用 [package.json](package.json) 中指定的 Node.js 与 pnpm 版本：
 
-## 请给个 ⭐️ 吧
+```bash
+pnpm install --frozen-lockfile
+pnpm dev:browser   # 在模拟浏览器宿主中预览任务窗格
+pnpm dev           # 启动本地开发服务并在 Microsoft Word 中测试
+pnpm verify        # 运行格式、代码检查、类型、契约、构建、体积预算与发布校验
+pnpm test:browser  # 在 Chrome 中运行生产构建 UI 与无障碍测试
+```
 
-如果这个项目帮助到了你，请给个 ⭐️ 吧！
+更多说明请参阅 [工作区设置](deployment/README.md#build-and-choose-a-manifest)、[Word 本地开发](deployment/README.md#https-and-local-models) 以及 [架构与验证说明](deployment/architecture.md)。
+
+## 📄 许可证
+
+Word GPT Plus 采用 [MIT 许可证](LICENSE)。
+
+## ⭐️ 支持项目
+
+如果这个项目帮助到了你，欢迎点个 ⭐️ 支持一下！

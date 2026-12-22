@@ -1,0 +1,15 @@
+{
+  "name": "@word-gpt-plus/core",
+  "version": "3.0.0-rc.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./markdown": "./src/markdown.ts",
+    "./metadata": "./src/metadata.ts"
+  },
+  "dependencies": {
+    "markdown-it": "15.0.3",
+    "zod": "4.6.7"
+  }
+}

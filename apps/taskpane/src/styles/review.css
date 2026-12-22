@@ -1,0 +1,487 @@
+/* ---------- Cards (review, receipts, drafts, agent) ---------- */
+.review-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hairline);
+}
+
+.review-navigation select {
+  min-width: 0;
+  max-width: 135px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.review-navigation .btn-sm {
+  padding: 4px 7px;
+}
+
+@media (width <= 335px) {
+  .review-navigation:has(select) .btn-sm:first-child span {
+    display: none;
+  }
+}
+
+.card {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
+  padding: 14px;
+  font-size: 13px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.card-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--soft);
+}
+
+.card-title {
+  flex: 1;
+  min-width: 8em;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.card-status {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+  background: var(--soft);
+}
+
+.card-status:focus-visible {
+  outline-offset: 1px;
+}
+
+.card-status[data-status='applied'],
+.card-status[data-outcome='completed'],
+.card-status[data-phase='completed'] {
+  color: var(--success);
+  background: var(--success-soft);
+}
+
+.card-status[data-status='stale'],
+.card-status[data-outcome='completed']:not([data-code='ok']),
+.card-status[data-status='partially_applied'],
+.card-status[data-outcome='partial'],
+.card-status[data-outcome='unknown'],
+.card-status[data-phase='waiting_review'] {
+  color: var(--warning);
+  background: var(--warning-soft);
+}
+
+.card-status[data-status='rejected'],
+.card-status[data-outcome='failed'],
+.card-status[data-phase='failed'] {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.card-intro {
+  font-size: 13px;
+}
+
+.card-footer {
+  display: grid;
+  gap: 10px;
+  border-top: 1px solid var(--hairline);
+  padding-top: 12px;
+}
+
+.card-section {
+  display: grid;
+  gap: 8px;
+}
+
+.card-section h4 {
+  font-size: 13px;
+}
+
+.change-list,
+.plain-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.change {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  background: var(--subtle);
+}
+
+.change-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+
+.change-head label {
+  font-weight: 500;
+}
+
+.change-meta {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.diff {
+  display: grid;
+  gap: 4px;
+}
+
+.diff-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.diff-del,
+.diff-ins,
+.draft-text {
+  min-height: 1.6em;
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.diff-del {
+  color: var(--delete-text);
+  background: var(--delete-bg);
+}
+
+.diff-ins {
+  color: var(--insert-text);
+  background: var(--insert-bg);
+}
+
+.draft-card .card-title {
+  min-width: 3em;
+}
+
+.draft-card .card-header {
+  gap: 5px;
+}
+
+.draft-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.draft-target {
+  min-width: 0;
+}
+
+.local-draft-return {
+  align-self: flex-start;
+}
+
+.draft-target select {
+  text-overflow: ellipsis;
+}
+
+.draft-text {
+  max-height: 22rem;
+  overflow: auto;
+  border: 1px solid var(--hairline);
+  background: var(--subtle);
+}
+
+.revise > summary {
+  font-size: 12.5px;
+}
+
+.revise textarea {
+  min-height: 72px;
+}
+
+.revise[open] .button-row {
+  margin-top: 8px;
+}
+
+.receipt-ops {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.receipt-ops li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.receipt-ops li::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.revision {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+}
+
+.revision pre {
+  font-family: var(--font);
+  font-size: 12.5px;
+}
+
+.revision-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.revision-actions button {
+  flex: 1;
+}
+
+.revision :is(time, bdi) {
+  overflow-wrap: anywhere;
+}
+
+.history-receipts ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.agent-panel .card-header {
+  justify-content: space-between;
+}
+
+.agent-configuration,
+.agent-execution,
+.agent-tools {
+  display: grid;
+  gap: 8px;
+}
+
+.agent-execution {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  align-items: center;
+  font-size: 13px;
+}
+
+.agent-tools {
+  padding-block: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+}
+
+.agent-progress {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--soft);
+}
+
+.agent-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+
+.activity-list {
+  display: grid;
+  max-height: min(240px, 30vh);
+  overflow-y: auto;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+}
+
+/* Formatted new content preview */
+.new-content-preview {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.new-content-preview > :first-child {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.new-content-preview img {
+  max-width: 100%;
+  height: auto;
+}
+
+.preview-table {
+  overflow-x: auto;
+}
+
+.preview-table table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.preview-table :is(td, th) {
+  border: 1px solid var(--hairline);
+  padding: 4px 6px;
+  text-align: start;
+  vertical-align: top;
+  white-space: pre-wrap;
+}
+
+.preview-table th {
+  background: var(--subtle);
+  font-weight: 600;
+}
+
+.content-paragraph {
+  min-height: 0.35em;
+  min-width: 0;
+  white-space: pre-wrap;
+}
+
+.preview-paragraph {
+  display: flex;
+  gap: 6px;
+}
+
+.content-marker {
+  flex: none;
+  text-align: end;
+  min-width: 1em;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.new-content-preview [data-link],
+.new-content-preview sup {
+  color: var(--link);
+}
+
+.new-content-preview [data-link] {
+  text-decoration: underline;
+}
+
+.new-content-preview sup {
+  white-space: nowrap;
+}
+
+.preview-links {
+  border-top: 1px solid var(--hairline);
+  padding-top: 8px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.content-bold {
+  font-weight: 700;
+}
+
+.content-italic {
+  font-style: italic;
+}
+
+.content-code {
+  font-family: var(--mono);
+}
+
+.content-strike {
+  text-decoration: line-through;
+}
+
+.preview-paragraph[data-style^='Heading'] {
+  font-size: 1.05em;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text);
+}
+
+.preview-paragraph[data-style='Heading1'] {
+  font-size: 1.32em;
+}
+
+.preview-paragraph[data-style='Heading2'] {
+  font-size: 1.16em;
+}
+
+.preview-paragraph[data-style='Quote'] {
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid var(--border);
+  color: var(--muted);
+}
+
+.preview-paragraph[data-style='Code'] {
+  background: var(--subtle);
+  font-size: 0.94em;
+  padding: 8px;
+  border-radius: 6px;
+}
+
+.change:focus-visible,
+.card-footer:focus-visible {
+  outline-offset: 2px;
+}
+
+.change.excluded {
+  background: var(--surface);
+  border-style: dashed;
+}

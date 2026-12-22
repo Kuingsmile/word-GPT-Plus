@@ -1,0 +1,17 @@
+{
+  "name": "@word-gpt-plus/office",
+  "version": "3.0.0-rc.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./bootstrap": "./src/bootstrap.ts",
+    "./docx": "./src/docx.ts",
+    "./production": "./src/production.ts",
+    "./capabilities": "./src/capabilities.ts"
+  },
+  "dependencies": {
+    "@word-gpt-plus/core": "workspace:*",
+    "fflate": "0.8.3"
+  }
+}

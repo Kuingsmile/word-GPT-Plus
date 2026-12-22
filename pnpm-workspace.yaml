@@ -1,15 +1,20 @@
+packages:
+  - apps/*
+  - packages/*
+updateNotifier: false
 engineStrict: true
 strictPeerDependencies: true
 verifyDepsBeforeRun: error
+overrides:
+  ajv>fast-uri: 3.1.9
+  dpdm>glob: 14.0.2
+  minimatch: 11.0.1
 allowBuilds:
-  '@tailwindcss/oxide': true
+  '@google/genai': false
   esbuild: true
+  protobufjs: false
   unrs-resolver: true
 minimumReleaseAgeExclude:
-  - '@langchain/langgraph-checkpoint@1.2.0'
-  - '@langchain/langgraph-sdk@1.12.4'
-  - '@langchain/langgraph@1.5.0'
-  - '@lucide/vue@1.56.0'
   - '@typescript-eslint/eslint-plugin@8.71.2'
   - '@typescript-eslint/parser@8.71.2'
   - '@typescript-eslint/project-service@8.71.2'
@@ -34,3 +39,4 @@ minimumReleaseAgeExclude:
   - typescript-eslint@8.71.2
   - vue@3.5.44
   - zod@4.6.7
+  - openai@7.45.1

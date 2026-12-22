@@ -1,0 +1,8 @@
+@import './styles/base.css';
+@import './styles/controls.css';
+@import './styles/shell.css';
+@import './styles/chat.css';
+@import './styles/composer.css';
+@import './styles/review.css';
+@import './styles/history.css';
+@import './styles/settings.css';

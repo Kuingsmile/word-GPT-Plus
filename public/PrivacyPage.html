@@ -1,101 +1,50 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Privacy Policy</title>
-  <style>
-    body {
-      background-color: #f2f2f2;
-      font-family: Arial, sans-serif;
-      font-size: 16px;
-      line-height: 1.6;
-      margin: 0;
-      padding: 0;
-    }
-
-    h1 {
-      font-size: 2.2rem;
-      text-align: center;
-      margin-top: 40px;
-      margin-bottom: 20px;
-    }
-
-    h2 {
-      font-size: 1.8rem;
-      margin-top: 40px;
-      margin-bottom: 20px;
-    }
-
-    h4 {
-      font-size: 1.4rem;
-      margin-top: 30px;
-      margin-bottom: 10px;
-    }
-
-    p {
-      margin-top: 0;
-      margin-bottom: 20px;
-    }
-
-    ul {
-      margin-top: 0;
-      margin-bottom: 20px;
-    }
-
-    li {
-      margin-left: 30px;
-    }
-
-    .container {
-      max-width: 800px;
-      margin: auto;
-      padding: 20px;
-      background-color: #fff;
-      box-shadow: 0 0 10px rgba(0, 0, 0, 0.2);
-    }
-  </style>
-</head>
-
-<body>
-  <div class="container">
-    <h1>Privacy Policy</h1>
-    <p>
-      This Privacy Policy describes how we collect, use, and disclose information when you use our Word GPT Plus add-in
-      for Microsoft Word.
-    </p>
-    <h2>Information We Collect</h2>
-    <p>We may collect the following information:</p>
-    <ul>
-      <li>Usage Information: We may collect information about how you use Word GPT Plus, including the features you use,
-        the prompts you generate, and the text you input into the add-in.</li>
-    </ul>
-    <h2>Use of Information</h2>
-    <p>We use the information we collect to provide, maintain, and improve Word GPT Plus, including:</p>
-    <ul>
-      <li>To generate text based on the input provided by the user</li>
-      <li>To customize and personalize the prompts and features available to the user</li>
-      <li>To analyze and improve the performance and usability of Word GPT Plus</li>
-      <li>To troubleshoot technical issues and provide customer support</li>
-    </ul>
-    <h2>Disclosure of Information</h2>
-    <p>We may disclose usage information we collect to our service providers who perform services on our behalf, such as
-      hosting, data analytics, and customer support.</p>
-    <h2>Security</h2>
-    <p>We take reasonable measures to protect the security of your personal information, including implementing
-      appropriate technical and organizational measures to prevent unauthorized access, disclosure, alteration, or
-      destruction of your personal information.</p>
-    <h2>Access, Correction, and Deletion of Information</h2>
-    <p>You may have the right to access, correct, or delete the personal information we hold about you. If you wish to
-      exercise these rights, please contact us using the contact information provided below.</p>
-        <h2>Updates to this Privacy Policy</h2>
-        <p>We may update this Privacy Policy from time to time. If we make material changes to this policy, we will
-          notify you by email or by posting a notice on our website prior to the effective date of the changes.</p>
-        <h2>Contact Us</h2>
-        <p>If you have any questions or concerns about this Privacy Policy or our data practices, please contact us at
-         <a href="https://github.com/Kuingsmile/word-GPT-Plus" target="_blank"> https://github.com/Kuingsmile/word-GPT-Plus</a>.</p>
-      </div>
-    </body>
-
-    </html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Word GPT Plus — data flow / 数据流</title>
+    <link rel="stylesheet" href="/info.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Word GPT Plus data flow <span lang="zh-CN">/ 数据流</span></h1>
+      <nav aria-label="Notice language"><a href="#english">English</a> · <a href="#chinese" lang="zh-CN">简体中文</a></nav>
+      <section id="english" aria-labelledby="english-title">
+        <h2 id="english-title">What this application stores and sends</h2>
+        <p>Word GPT Plus sends model requests from the task pane to the provider or local model you select.</p>
+        <ul>
+          <li>Settings, model profiles, recipes, installed packs, saved conversations and edit receipts use IndexedDB in this browser or Word profile. Memory-only recovery keeps new work in the open pane.</li>
+          <li>New profiles keep the API key in memory by default. Choosing “Remember API key on this device” saves it in IndexedDB. Existing saved keys remain there until you clear that option and save, or remove the profile. Scripts running on the add-in origin can read saved keys.</li>
+          <li>When you send a message, the provider receives your request, relevant conversation history, approved text or tool results and the API key it requires. The provider handles submitted content under its own policy. Start a new chat to leave earlier messages behind.</li>
+          <li>Previews read Word locally. Send shares excerpts from the selected range. Sharing all paragraph text requires a new local preview before each request. Messages from other providers or imports stay local unless you choose to include them.</li>
+          <li>Agent enables supported tools by default. With a Word range selected, tools can send text, cell values, comments and document properties to the model. Review Enabled tools before sending. Agent asks before applying changes unless you choose to auto-apply eligible plain text edits.</li>
+          <li>Unsent messages and manual draft revisions stay in the pane. Saved messages, answers and short tool summaries may contain private information such as search terms or document titles.</li>
+          <li>Local files and pasted references stay in the current chat session. Opening a file does not upload it. Review the extracted text, including any content hidden by Word display settings. The provider receives the titles and excerpts you approve.</li>
+          <li>Test connection sends a sample request to the configured model. List installed models requests the model list from the selected local Ollama server.</li>
+          <li>Office.js, the static host and model providers each have their own privacy and logging policies.</li>
+        </ul>
+        <p>Use Preferences → Backups to export or import a workspace. Backups exclude saved API keys. Keep backups, downloaded chats and drafts private. Download manual draft revisions before closing the pane. Enter your API keys again when setting up a new host.</p>
+        <p>This build reads compatible WordGPTPlus workspaces in the same browser or Word profile and site. Older builds may reject newly saved records. Export a backup before updating. Data and keys in separate stores from earlier versions remain there.</p>
+      </section>
+      <section id="chinese" lang="zh-CN" aria-labelledby="chinese-title">
+        <h2 id="chinese-title">应用保存与发送哪些数据</h2>
+        <p>Word GPT Plus 从任务窗格直接向您选择的提供商或本地模型发送请求。</p>
+        <ul>
+          <li>设置、模型配置、任务、已安装的任务包、对话和编辑回执保存在当前 Word 或浏览器配置的 IndexedDB 中。选择仅内存恢复后，新增内容仅保留在当前窗格中。</li>
+          <li>新配置默认只在内存中保存 API 密钥。勾选“在此设备上记住 API 密钥”后会将密钥保存到 IndexedDB。已保存的密钥会保留，直到您取消勾选并保存，或移除该配置。加载项所在站点的脚本可读取已保存的密钥。</li>
+          <li>发送消息时，所选端点会收到请求、相关对话历史、已授权的文本或工具结果及所需的 API 密钥。提供商按其自身政策处理这些内容。新建对话可以避免带入之前的消息。</li>
+          <li>预览只在本地读取 Word。发送时会分享所选范围内的摘录。分享全部段落文本时，每次请求前都需要先在本地预览。其他提供商的消息和导入的历史消息默认保留在本地，除非你选择一并发送。</li>
+          <li>智能体默认开启受支持的工具。选定 Word 范围后，工具可向模型发送文本、单元格内容、批注和文档属性。发送前可查看“已启用工具”。智能体会在应用修改前请求确认，除非你选择自动应用符合条件的纯文本编辑。</li>
+          <li>未发送的消息和手动修改的草稿保留在当前窗格中。已保存的消息、回答和简短工具摘要可能包含搜索词、文档标题等私人信息。</li>
+          <li>本地文件和粘贴的参考资料暂存在当前对话中。打开文件不会上传文件。请核对提取的文本，包括可能被 Word 显示设置隐藏的内容。提供商会收到你批准的标题和摘录。</li>
+          <li>“测试连接”会向所选模型发送一条示例请求。“列出已安装的模型”会向指定的本机 Ollama 服务请求模型列表。</li>
+          <li>Office.js、静态网站托管方和模型提供商分别适用各自的隐私与日志政策。</li>
+        </ul>
+        <p>在“偏好设置 → 备份”中导出或导入工作区。备份不含已保存的 API 密钥。请妥善保管备份、下载的对话和草稿。请在关闭窗格前下载手动修改的草稿。更换部署后需要重新输入 API 密钥。</p>
+        <p>在同一站点和浏览器或 Word 用户配置下，此版本会打开已有且兼容的 WordGPTPlus 工作区。旧版本可能无法读取新版保存的记录，请在升级前导出备份。更早版本使用独立存储的数据与密钥仍保留在原处。</p>
+      </section>
+      <p><a href="/Support.html">Support / 支持</a> · <a href="https://github.com/Kuingsmile/word-GPT-Plus" rel="noreferrer">Project source and issue tracker / 项目源码与问题跟踪</a></p>
+    </main>
+  </body>
+</html>

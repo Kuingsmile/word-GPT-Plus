@@ -1,6 +1,131 @@
-<svg width="300" height="120" viewBox="0 0 300 120" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <text x="0" y="72" font-family="Arial, sans-serif" font-size="32" font-weight="700" fill="#1E293B">word</text>
-  <text x="75" y="72" font-family="Arial, sans-serif" font-size="32" font-weight="400" fill="#4F46E5">GPT</text>
-  <rect x="140" y="45" width="45" height="30" rx="15" fill="#4F46E5"/>
-  <path d="M157 60H169M163 54V66" stroke="white" stroke-width="3" stroke-linecap="round"/>
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="36" y1="20" x2="476" y2="492" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4B8EFF" />
+      <stop offset="50%" stop-color="#2555C7" />
+      <stop offset="100%" stop-color="#2A278C" />
+    </linearGradient>
+
+    <radialGradient id="topGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(128 84) rotate(36) scale(310 245)">
+      <stop offset="0%" stop-color="#93C5FD" stop-opacity="0.5" />
+      <stop offset="100%" stop-color="#93C5FD" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="sparkGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(362 158) scale(172)">
+      <stop offset="0%" stop-color="#7DD3FC" stop-opacity="0.54" />
+      <stop offset="52%" stop-color="#60A5FA" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#60A5FA" stop-opacity="0" />
+    </radialGradient>
+
+    <linearGradient id="rim" x1="48" y1="24" x2="464" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.46" />
+      <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0.12" />
+      <stop offset="100%" stop-color="#A5B4FC" stop-opacity="0.24" />
+    </linearGradient>
+
+    <linearGradient id="backSheet" x1="86" y1="90" x2="328" y2="390" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.36" />
+      <stop offset="100%" stop-color="#BFDBFE" stop-opacity="0.14" />
+    </linearGradient>
+
+    <linearGradient id="frontSheet" x1="104" y1="120" x2="352" y2="424" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#EAF2FF" />
+    </linearGradient>
+
+    <linearGradient id="titleBar" x1="138" y1="188" x2="262" y2="188" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1D44B8" />
+      <stop offset="100%" stop-color="#3B78F6" />
+    </linearGradient>
+
+    <linearGradient id="aiBar" x1="138" y1="352" x2="294" y2="352" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22C3F1" />
+      <stop offset="100%" stop-color="#5B61F5" />
+    </linearGradient>
+
+    <linearGradient id="sparkleMain" x1="296" y1="88" x2="432" y2="238" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="66%" stop-color="#F0F9FF" />
+      <stop offset="100%" stop-color="#BAE6FD" />
+    </linearGradient>
+
+    <linearGradient id="sparkleSmall" x1="392" y1="68" x2="444" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#BAE6FD" />
+    </linearGradient>
+
+    <filter id="docShadow" x="50" y="88" width="368" height="404" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="14" result="blur" />
+      <feOffset dy="14" result="offset" />
+      <feColorMatrix in="offset" type="matrix" values="0 0 0 0 0.06  0 0 0 0 0.12  0 0 0 0 0.36  0 0 0 0.35 0" result="shadow" />
+      <feMerge>
+        <feMergeNode in="shadow" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+
+    <filter id="sparkShadow" x="230" y="34" width="260" height="260" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="10" result="blur" />
+      <feOffset dy="8" result="offset" />
+      <feColorMatrix in="offset" type="matrix" values="0 0 0 0 0.05  0 0 0 0 0.11  0 0 0 0 0.38  0 0 0 0.38 0" result="shadow" />
+      <feMerge>
+        <feMergeNode in="shadow" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+
+    <clipPath id="squircleClip">
+      <rect x="16" y="16" width="480" height="480" rx="112" />
+    </clipPath>
+
+    <mask id="docCutout">
+      <rect x="0" y="0" width="512" height="512" fill="white" />
+      <path
+        d="M362 72 C369 124 392 147 444 154 C392 161 369 184 362 236 C355 184 332 161 280 154 C332 147 355 124 362 72 Z"
+        fill="black"
+        stroke="black"
+        stroke-width="26"
+        stroke-linejoin="round"
+      />
+    </mask>
+  </defs>
+
+  <!-- Rounded Squircle Base -->
+  <g clip-path="url(#squircleClip)">
+    <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#bg)" />
+    <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#topGlow)" />
+    <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#sparkGlow)" />
+
+    <!-- Layered Document Pages -->
+    <g mask="url(#docCutout)">
+      <g transform="rotate(-11 224 260)">
+        <rect x="94" y="108" width="234" height="278" rx="34" fill="url(#backSheet)" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="2" />
+      </g>
+
+      <g filter="url(#docShadow)">
+        <rect x="98" y="122" width="264" height="302" rx="36" fill="url(#frontSheet)" />
+        <!-- Crisp Document Lines -->
+        <rect x="140" y="176" width="120" height="28" rx="14" fill="url(#titleBar)" />
+        <rect x="140" y="234" width="180" height="22" rx="11" fill="#ADC9FA" />
+        <rect x="140" y="286" width="154" height="22" rx="11" fill="#ADC9FA" />
+        <rect x="140" y="338" width="138" height="24" rx="12" fill="url(#aiBar)" />
+      </g>
+    </g>
+
+    <!-- Primary AI Sparkle / Plus -->
+    <g filter="url(#sparkShadow)">
+      <path
+        d="M362 72 C369 124 392 147 444 154 C392 161 369 184 362 236 C355 184 332 161 280 154 C332 147 355 124 362 72 Z"
+        fill="url(#sparkleMain)"
+      />
+      <path
+        d="M420 68 C422.5 84 429 90.5 445 93 C429 95.5 422.5 102 420 118 C417.5 102 411 95.5 395 93 C411 90.5 417.5 84 420 68 Z"
+        fill="url(#sparkleSmall)"
+        opacity="0.92"
+      />
+    </g>
+
+    <!-- Crisp Specular Inner Rim -->
+    <rect x="18" y="18" width="476" height="476" rx="110" stroke="url(#rim)" stroke-width="3.5" />
+  </g>
 </svg>

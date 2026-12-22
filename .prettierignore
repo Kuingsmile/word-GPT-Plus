@@ -5,6 +5,5 @@ coverage/
 public/
 release/
 pnpm-lock.yaml
-.github/skills/
 # Prose is maintained separately from the code formatting check.
 *.md

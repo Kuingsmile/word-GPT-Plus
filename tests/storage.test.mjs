@@ -1,0 +1,185 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+import { PersistenceFailure, workspaceChanges } from '../apps/taskpane/src/data/backend.ts'
+import { ConversationSaves } from '../apps/taskpane/src/data/conversation-saves.ts'
+import { transcriptText } from '../apps/taskpane/src/downloads.ts'
+import { emptyWorkspace, WorkspaceExportSchema } from '../packages/core/src/persistence.ts'
+import { decodeContract, measureJson } from '../packages/core/src/validation.ts'
+import { answer, transport, workspace } from './fixtures.mjs'
+
+test('Atomic workspace changes contain only touched records and always persist the initial settings', () => {
+  const before = emptyWorkspace()
+  const first = { ...before, revision: 1 }
+  assert.deepEqual(workspaceChanges(before, first), [{ store: 'settings', put: [first.settings], remove: [] }])
+  const old = {
+    ...first,
+    profiles: [{ id: 'keep' }, { id: 'drop' }, { id: 'update', label: 'a' }],
+    conversations: [{ id: 'chat' }],
+  }
+  const next = {
+    ...structuredClone(old),
+    revision: 2,
+    profiles: [{ id: 'keep' }, { id: 'update', label: 'b' }, { id: 'new' }],
+  }
+  assert.deepEqual(workspaceChanges(old, next), [{ store: 'profiles', put: next.profiles.slice(1), remove: ['drop'] }])
+  assert.deepEqual(workspaceChanges(next, structuredClone(next)), [])
+})
+test('Overlapping saves coalesce and an older acknowledgement never discards a newer snapshot', async () => {
+  const started = Promise.withResolvers(),
+    gate = Promise.withResolvers()
+  let current
+  const saved = [],
+    states = []
+  const queue = new ConversationSaves(
+    {
+      data: { conversations: [{ id: 'a' }] },
+      mode: 'persistent',
+      async saveConversation(record) {
+        saved.push(record.value)
+        if (saved.length === 1) {
+          started.resolve()
+          await gate.promise
+        }
+      },
+    },
+    () => ({
+      takeCheckpoint() {
+        const checkpoint = current
+        current = null
+        return checkpoint
+      },
+    }),
+    state => states.push(state),
+  )
+  current = { id: 'a', value: 1 }
+  const first = queue.flush()
+  await started.promise
+  current = { id: 'a', value: 2 }
+  const second = queue.flush()
+  current = { id: 'a', value: 3 }
+  const final = queue.flush()
+  assert.equal(queue.latest('a').value, 3)
+  gate.resolve()
+  await Promise.all([first, second, final])
+  assert.deepEqual(saved, [1, 3])
+  assert.equal(queue.hasPending, false)
+  assert.deepEqual(states, ['saving', 'saved'])
+  queue.dispose()
+})
+
+test('A failed IndexedDB checkpoint keeps the latest chat exportable and recoverable in memory', async t => {
+  const { repo, pane } = await workspace(t, {
+    async saveConversation(record) {
+      if (record.conversation.turns.length) throw new PersistenceFailure('conflict')
+    },
+  })
+  pane.setTransport(transport(answer('Unsaved reply')))
+  await pane.send('Keep this message', 'ask')
+  assert.equal(repo.mode, 'blocked')
+  assert.equal(repo.failure, 'conflict')
+  assert.equal(pane.saveState, 'unsaved')
+  assert.equal(repo.data.conversations[0].conversation.turns.length, 0)
+  const parsed = decodeContract(WorkspaceExportSchema, await pane.exportWorkspace())
+  assert.equal(parsed.data.conversations[0].conversation.turns.at(-1).parts[0].text, 'Unsaved reply')
+  await assert.rejects(pane.newChat(), /storage_commit_failed/)
+  repo.useMemoryOnly()
+  await pane.flush()
+  assert.equal(repo.mode, 'memory')
+  assert.equal(pane.saveState, 'memory')
+  assert.equal(repo.data.conversations[0].conversation.turns.length, 2)
+  assert.equal(repo.hasCurrentBackup, false)
+})
+test('Quota failure while saving a model does not partially change credentials or the selected profile', async t => {
+  const { repo } = await workspace(t, {
+    async commit() {
+      throw new DOMException('full', 'QuotaExceededError')
+    },
+  })
+  await assert.rejects(repo.saveProfile(profile(), { scope: 'scope', key: 'fake-test-value' }), /storage_commit_failed/)
+  assert.equal(repo.failure, 'quota')
+  repo.useMemoryOnly()
+  assert.equal(repo.profiles.length, 0)
+  assert.equal(repo.settings.selectedProfileId, null)
+  assert.equal(await repo.readCredential('test'), undefined)
+})
+function profile() {
+  return {
+    schemaVersion: 1,
+    kind: 'stored_provider',
+    id: 'test',
+    label: 'Test',
+    adapter: 'compatible_chat',
+    model: 'test',
+    endpoint: 'http://localhost:11434/v1',
+    temperature: null,
+    maxTokens: 1024,
+    azureDeployment: '',
+    azureApiVersion: '',
+    connection: { protocol: 'chat_completions', auth: 'bearer', contextTokens: 8192, tools: false },
+  }
+}
+test('Workspace commits serialize changes, permit independent settings patches, and omit credentials from backups', async t => {
+  const commits = []
+  const { repo } = await workspace(t, {
+    async commit(data, previous, credentials) {
+      commits.push({ revision: data.revision, base: previous.revision, credentials })
+    },
+  })
+  await Promise.all([
+    repo.patchPreferences({ theme: 'dark' }),
+    repo.patchPreferences({ language: 'zh-cn' }),
+    repo.saveProfile(profile(), { scope: 's', key: 'fake-test-value' }, false),
+  ])
+  assert.deepEqual(
+    commits.map(c => [c.base, c.revision]),
+    [
+      [0, 1],
+      [1, 2],
+      [2, 3],
+    ],
+  )
+  assert.equal(repo.settings.theme, 'dark')
+  assert.equal(repo.settings.language, 'zh-cn')
+  assert.equal(commits.at(-1).credentials.credential, null)
+  assert.equal((await repo.readCredential('test')).key, 'fake-test-value')
+  assert.equal(repo.exportData().includes('fake-test-value'), false)
+  await repo.removeProfile('test')
+  assert.equal(repo.settings.selectedProfileId, null)
+  assert.equal(await repo.readCredential('test'), undefined)
+})
+test('Backups restore old preferences, keep history inert, and reject collisions atomically', async t => {
+  const a = await workspace(t)
+  a.pane.setTransport(transport(answer('First')))
+  await a.pane.send('Question', 'ask')
+  const backup = JSON.parse(a.repo.exportData())
+  delete backup.data.settings.theme
+  const b = await workspace(t)
+  await b.pane.importWorkspace(JSON.stringify(backup))
+  assert.equal(b.repo.settings.theme, 'system')
+  assert.equal(b.repo.session, null)
+  assert.equal(b.repo.data.conversations[0].origin, 'import')
+  assert.equal(b.repo.data.conversations[0].conversation.archived, true)
+  const before = b.repo.exportData()
+  await assert.rejects(b.pane.importWorkspace(before), /import_identity_conflict/)
+  assert.equal(before, b.repo.exportData())
+  await assert.rejects(b.repo.deleteConversation('chat_1'), /export_required/)
+  b.repo.acknowledgeExport()
+  await b.repo.patchPreferences({ theme: 'light' })
+  assert.equal(b.repo.hasCurrentBackup, false)
+  b.repo.acknowledgeExport()
+  await b.repo.deleteConversation('chat_1')
+  assert.equal(b.repo.data.conversations.length, 0)
+})
+test('Plain-text chat download contains visible messages without instructions, raw tool records or keys', async t => {
+  const { repo, pane } = await workspace(t)
+  await repo.patchPreferences({ defaultSystemPrompt: 'SENSITIVE SYSTEM TEXT' })
+  pane.setTransport(transport(answer('Hi there')))
+  await pane.send('Hello', 'ask')
+  const text = transcriptText(pane.chatView.conversation, role => role)
+  assert.match(text, /user\nHello/)
+  assert.match(text, /assistant\nHi there/)
+  assert.ok(!text.includes('SENSITIVE SYSTEM TEXT'))
+  const exported = JSON.parse(repo.exportData())
+  assert.equal(measureJson(exported).bytes, Buffer.byteLength(repo.exportData()))
+})

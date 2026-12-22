@@ -1,0 +1,335 @@
+/*
+ * Word GPT Plus task pane design system.
+ * Tested tokens
+ * (text/canvas/surface/muted/accent/soft/accent-text/focus/border) must keep their contrast
+ * thresholds in every explicit theme; decorative tokens (hairline, subtle) never carry meaning.
+ */
+:root {
+  --canvas: #ffffff;
+  --surface: #ffffff;
+  --text: #1c2230;
+  --muted: #586275;
+  --border: #838c9b;
+  --accent: #2656c7;
+  --accent-text: #ffffff;
+  --soft: #eff3fb;
+  --focus: #0b65d8;
+  --hairline: #dfe4ed;
+  --subtle: #f5f7fb;
+  --hover: #ebf0fa;
+  --link: #0b65d8;
+  --success: #0a7a3b;
+  --success-soft: #e7f5ec;
+  --warning: #8a4b00;
+  --warning-soft: #fff4e0;
+  --danger: #b42318;
+  --danger-soft: #fdeceb;
+  --insert-bg: #e6f4ea;
+  --insert-text: #0b5a2a;
+  --delete-bg: #fdeceb;
+  --delete-text: #9b1c16;
+  --shadow: 0 2px 4px rgb(24 36 63 / 4%), 0 8px 28px rgb(24 36 63 / 8%);
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 26px;
+  --font:
+    ui-sans-serif, -apple-system, 'Segoe UI', system-ui, 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', arial,
+    sans-serif;
+  --mono: ui-monospace, 'Cascadia Code', 'SFMono-Regular', consolas, 'Liberation Mono', monospace;
+
+  color-scheme: light;
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text);
+  background: var(--canvas);
+  font-synthesis: none;
+  text-rendering: optimizelegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme='system'] {
+    --violet: #d5baff;
+    --violet-soft: #38294d;
+    --canvas: #212121;
+    --surface: #2f2f2f;
+    --text: #ececec;
+    --muted: #b4b4b4;
+    --border: #8f8f8f;
+    --accent: #abc7ff;
+    --accent-text: #0d0d0d;
+    --soft: #303030;
+    --focus: #7cacf8;
+    --hairline: #3d3d3d;
+    --subtle: #262626;
+    --hover: #3a3a3a;
+    --link: #8ab4f8;
+    --success: #6fcf97;
+    --success-soft: #1d3326;
+    --warning: #f2c46d;
+    --warning-soft: #3a2e17;
+    --danger: #ff8a80;
+    --danger-soft: #3d1f1d;
+    --insert-bg: #1d3a27;
+    --insert-text: #a8e6bc;
+    --delete-bg: #45201d;
+    --delete-text: #ffb4ab;
+    --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 8px 28px rgb(0 0 0 / 35%);
+
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  --violet: #d5baff;
+  --violet-soft: #38294d;
+  --canvas: #212121;
+  --surface: #2f2f2f;
+  --text: #ececec;
+  --muted: #b4b4b4;
+  --border: #8f8f8f;
+  --accent: #abc7ff;
+  --accent-text: #0d0d0d;
+  --soft: #303030;
+  --focus: #7cacf8;
+  --hairline: #3d3d3d;
+  --subtle: #262626;
+  --hover: #3a3a3a;
+  --link: #8ab4f8;
+  --success: #6fcf97;
+  --success-soft: #1d3326;
+  --warning: #f2c46d;
+  --warning-soft: #3a2e17;
+  --danger: #ff8a80;
+  --danger-soft: #3d1f1d;
+  --insert-bg: #1d3a27;
+  --insert-text: #a8e6bc;
+  --delete-bg: #45201d;
+  --delete-text: #ffb4ab;
+  --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 8px 28px rgb(0 0 0 / 35%);
+
+  color-scheme: dark;
+}
+
+:root[data-theme='contrast'] {
+  --violet: #ffeb3b;
+  --violet-soft: #000000;
+  --canvas: #000000;
+  --surface: #000000;
+  --text: #ffffff;
+  --muted: #ffffff;
+  --border: #ffffff;
+  --accent: #ffeb3b;
+  --accent-text: #000000;
+  --soft: #000000;
+  --focus: #ffeb3b;
+  --hairline: #ffffff;
+  --subtle: #000000;
+  --hover: #1a1a1a;
+  --link: #ffeb3b;
+  --success: #7dff7d;
+  --success-soft: #000000;
+  --warning: #ffeb3b;
+  --warning-soft: #000000;
+  --danger: #ff9e9e;
+  --danger-soft: #000000;
+  --insert-bg: #000000;
+  --insert-text: #7dff7d;
+  --delete-bg: #000000;
+  --delete-text: #ff9e9e;
+  --shadow: none;
+
+  color-scheme: dark;
+}
+
+@media (forced-colors: active) {
+  :root {
+    --violet: CanvasText;
+    --violet-soft: Canvas;
+    --canvas: Canvas;
+    --surface: Canvas;
+    --text: CanvasText;
+    --muted: CanvasText;
+    --border: ButtonText;
+    --accent: Highlight;
+    --accent-text: HighlightText;
+    --soft: Canvas;
+    --focus: Highlight;
+    --hairline: CanvasText;
+    --subtle: Canvas;
+    --hover: Canvas;
+    --link: LinkText;
+    --success: CanvasText;
+    --success-soft: Canvas;
+    --warning: CanvasText;
+    --warning-soft: Canvas;
+    --danger: CanvasText;
+    --danger-soft: Canvas;
+    --insert-bg: Canvas;
+    --insert-text: CanvasText;
+    --delete-bg: Canvas;
+    --delete-text: CanvasText;
+    --shadow: none;
+  }
+
+  .icon-button[aria-pressed='true'],
+  .segmented button[aria-pressed='true'] {
+    outline: 2px solid Highlight;
+  }
+
+  .diff-del {
+    text-decoration: line-through;
+  }
+
+  .diff-ins {
+    text-decoration: underline;
+  }
+
+  select {
+    background-image: none;
+    appearance: auto;
+  }
+}
+
+/* ---------- Base ---------- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--canvas);
+}
+
+#app {
+  height: 100%;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  line-height: 1.3;
+  font-weight: 600;
+}
+
+p {
+  margin: 0;
+}
+
+a {
+  color: var(--link);
+}
+
+pre,
+code {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+hr {
+  margin: 16px 0;
+  border: 0;
+  border-top: 1px solid var(--hairline);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.app-icon {
+  flex: none;
+  display: block;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.fine {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+/*
+ * Single-column grid containers clamp their track so a long unbreakable label (a model name, an ID)
+ * truncates or wraps inside the pane instead of widening it.
+ */
+:where(
+  .notice-body,
+  .view-inner,
+  .view-header,
+  .setup-details,
+  .chat-column,
+  .empty-state,
+  .turns,
+  .turn,
+  .assistant-body,
+  .sources,
+  .context-card,
+  .task-row,
+  .composer,
+  .tool-tray,
+  .tool-panel,
+  .tool-section,
+  .reference-preview,
+  .result-list,
+  .outline-list,
+  .card,
+  .card-footer,
+  .card-section,
+  .change-list,
+  .plain-list,
+  .change,
+  .diff,
+  .receipt-ops,
+  .revision,
+  .agent-tools,
+  .new-content-preview,
+  .history-drawer,
+  .history-items,
+  .drawer-foot,
+  .panel,
+  .panel-head,
+  .panel-body,
+  .session-list,
+  .session-preview,
+  .recipe-editor,
+  .parameter,
+  .provenance
+) {
+  grid-template-columns: minmax(0, 1fr);
+}

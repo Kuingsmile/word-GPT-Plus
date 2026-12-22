@@ -11,7 +11,7 @@ import tseslint from 'typescript-eslint'
 import vueParser from 'vue-eslint-parser'
 
 const codeFiles = ['**/*.{js,mjs,cjs,ts,vue}']
-const appFiles = ['src/**/*.{ts,vue}']
+const appFiles = ['apps/**/*.{ts,vue}', 'packages/**/*.ts', '*.config.ts']
 
 export default defineConfig(
   globalIgnores(['**/node_modules/**', '**/dist/**', '**/coverage/**', 'docs/**', 'public/**', 'release/**']),
@@ -35,12 +35,12 @@ export default defineConfig(
   },
   {
     name: 'project/node-tooling',
-    files: ['*.config.{js,mjs,cjs}', '.*rc.cjs', 'scripts/**/*.mjs'],
+    files: ['*.config.{js,mjs,cjs,ts}', '.*rc.cjs', 'scripts/**/*.mjs', 'tests/**/*.mjs'],
     languageOptions: { globals: globals.node },
   },
   {
     name: 'project/browser',
-    files: [...appFiles, 'async_hook.js'],
+    files: ['apps/taskpane/src/**/*.{ts,vue}'],
     languageOptions: { globals: { ...globals.browser, Office: 'readonly', Word: 'readonly' } },
   },
   {
@@ -50,7 +50,7 @@ export default defineConfig(
     languageOptions: {
       parser: tseslint.parser,
       parserOptions: {
-        projectService: true,
+        project: ['./apps/*/tsconfig.json', './packages/*/tsconfig.json', './config/tsconfig.tools.json'],
         tsconfigRootDir: import.meta.dirname,
         extraFileExtensions: ['.vue'],
       },
@@ -70,13 +70,12 @@ export default defineConfig(
   },
   {
     name: 'project/vue',
-    files: ['src/**/*.vue'],
+    files: ['apps/taskpane/src/**/*.vue'],
     extends: [vue.configs['flat/recommended']],
     languageOptions: {
       parser: vueParser,
       parserOptions: { parser: tseslint.parser },
     },
-    rules: { 'vue/multi-word-component-names': ['error', { ignores: ['Home', 'Message'] }] },
   },
   {
     name: 'project/json',
@@ -84,11 +83,6 @@ export default defineConfig(
     languageOptions: { parser: jsoncParser },
     plugins: { jsonc },
     rules: Object.assign({}, ...jsonc.configs['flat/recommended-with-jsonc'].map(config => config.rules)),
-  },
-  {
-    name: 'project/translations',
-    files: ['src/i18n/locales/*.json'],
-    rules: { 'jsonc/sort-keys': ['error', 'asc', { caseSensitive: false, natural: true }] },
   },
   // Prettier owns layout; ESLint owns code quality and import order.
   configPrettier,

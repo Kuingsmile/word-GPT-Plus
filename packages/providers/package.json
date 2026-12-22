@@ -1,0 +1,18 @@
+{
+  "name": "@word-gpt-plus/providers",
+  "version": "3.0.0-rc.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/browser/index.ts",
+    "./browser": "./src/browser/index.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.16.0",
+    "@google/genai": "2.31.0",
+    "@word-gpt-plus/core": "workspace:*",
+    "groq-sdk": "1.6.0",
+    "ollama": "0.6.4",
+    "openai": "7.45.1"
+  }
+}

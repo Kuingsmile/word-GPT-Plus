@@ -1,3 +1,32 @@
+# Word GPT Plus changelog
+
+## Unreleased
+
+- Reduced first-load JavaScript by using native IndexedDB transactions and loading document tools on the first Word read. The browser budget covers requests after the pane mounts.
+- Preserved compatible WordGPTPlus workspaces and added tests for interrupted saves and newer databases. Export a backup before upgrading if you might need to run an older build.
+- Redesigned the English and Chinese task pane for narrow Word windows. Added streaming chat controls, formatted replies, code copying, searchable history, branches, draft revisions and downloads.
+- Added local Word previews, heading navigation and sampling across long sections. Reviewers can navigate changes, revise a suggestion and approve a subset. Stale previews and expired actions require a fresh read.
+- Added a read-only option to share all paragraph text in a document body or section that fits one request. It requires a local preview and approval for each request.
+- Added local DOCX, text and Markdown references with editable excerpts, per-source removal and explicit sharing.
+- Added standalone DOCX export with editable headings, lists, links and tables. Draft downloads also work in read-only documents.
+- Added a local draft editor for writing, previewing, exporting or reviewing an insertion without connecting a model.
+- Added keyboard navigation for live Word revisions, local revision timestamps, protection checks during tracking cleanup, and readback for Chinese punctuation and newly inserted emoji.
+- Improved Word readback for native headings, paragraph marks, lists, images and tables. Repeated reads tolerate regenerated session IDs while keeping document content and formatting in the checks.
+- Added profile switching with history consent, optional key storage and on-demand local Ollama discovery. Existing remembered keys stay saved. New profiles keep keys in memory by default.
+- Improved cancellation, stream timeouts, provider continuity and error recovery. Local saves batch updates and detect conflicting writers across panes.
+- Packaged the hosted and self-hosted manifests together. Local HTTP remains available on loopback. Added release checksums, startup size budgets, automated browser and accessibility checks, and container smoke checks.
+- Included a standalone Node.js launcher and bilingual instructions in the ZIP. The launcher verifies the packaged files and serves only the task pane on the local machine.
+
+## 3.0.0-rc.1
+
+- One task pane for document questions, drafting and scoped revision. It keeps a single transcript across requests and restores readable history with live permissions cleared.
+- Exact-version edit previews, selective approval, guarded text and structural writes, and receipts for partial or uncertain outcomes. Draft placement covers blank documents, paragraph edges and body edges. Compatible desktop Word can create and review operation-scoped native tracked changes.
+- Direct browser connections to hosted and local models. Model profiles and API keys persist in IndexedDB. Deploy the task pane as static files.
+- Versioned task defaults, JSON pack imports, pasted reference excerpts with sharing controls, and a bilingual task pane.
+- Versioned local backups and reviewed legacy import preserve original storage. [Backups and upgrades](deployment/README.md#backups-and-upgrades)
+
+Word on the web can read and preview where supported. Applying edits requires compatible desktop Word.
+
 ##  (2026-01-29)
 
 * :arrow_up: Upgrade(custom): upgrade deps to latest 5334b5d

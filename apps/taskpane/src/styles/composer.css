@@ -1,0 +1,591 @@
+/* Composer dock */
+.composer-dock {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 700px;
+  max-height: calc(100% - min(56px, 12%));
+  margin: 0 auto;
+  padding: 6px 12px max(12px, env(safe-area-inset-bottom));
+  background: var(--canvas);
+}
+
+.toast {
+  position: absolute;
+  z-index: 6;
+  left: 50%;
+  bottom: calc(100% + 6px);
+  max-width: calc(100% - 24px);
+  transform: translateX(-50%);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12px;
+  color: var(--accent-text);
+  background: var(--accent);
+}
+
+.toast:empty {
+  display: none;
+}
+
+.context-card {
+  display: grid;
+  gap: 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  font-size: 12.5px;
+  background: var(--subtle);
+}
+
+.context-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.scope-only {
+  border: 0;
+  padding: 2px;
+  background: transparent;
+}
+
+.scope-control {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.context-preview-button {
+  flex: none;
+  margin-left: auto;
+  border-color: var(--hairline);
+  color: var(--link);
+}
+
+.context-card > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.document-preview article {
+  padding-top: 10px;
+  border-top: 1px solid var(--hairline);
+}
+
+.document-preview .excerpt {
+  white-space: pre-wrap;
+  line-height: 1.6;
+  font-size: 14px;
+}
+
+.document-preview .excerpt-heading {
+  font-weight: 600;
+}
+
+.excerpt-path {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.excerpt-path :where(span:first-child) {
+  font-variant-numeric: tabular-nums;
+  color: var(--link);
+}
+
+.scope-control > .app-icon {
+  position: absolute;
+  top: 50%;
+  left: 9px;
+  transform: translateY(-50%);
+  color: var(--accent);
+  pointer-events: none;
+}
+
+.scope-control select {
+  max-width: 100%;
+  margin: 0;
+  padding-left: 30px;
+  text-overflow: ellipsis;
+}
+
+.context-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  align-items: end;
+  gap: 8px;
+}
+
+.context-fields label {
+  font-size: 11.5px;
+}
+
+.context-fields :is(input, select) {
+  min-height: 30px;
+  margin-top: 4px;
+  padding: 4px 8px;
+  font-size: 12.5px;
+}
+
+.task-row {
+  display: grid;
+  gap: 8px;
+}
+
+.task-row p {
+  overflow-wrap: anywhere;
+}
+
+.composer {
+  position: relative;
+  display: grid;
+  flex: none;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 12px 10px 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.composer:focus-within {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 1px var(--accent),
+    var(--shadow);
+}
+
+.composer-input {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  max-height: min(28vh, 230px);
+  border: 0;
+  border-radius: 0;
+  padding: 2px 4px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text);
+  background: transparent;
+  resize: none;
+}
+
+.composer-input:focus-visible {
+  outline: none;
+}
+
+.composer-input::placeholder {
+  color: var(--muted);
+}
+
+.composer-toolbar,
+.composer-options,
+.composer-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.composer-toolbar {
+  flex-wrap: wrap;
+}
+
+.composer-options {
+  max-width: 100%;
+}
+
+.composer-actions {
+  margin-inline-start: auto;
+}
+
+.composer-toolbar .chip-select {
+  min-width: 0;
+  flex: 0 1 auto;
+  border-color: transparent;
+  border-radius: var(--radius-sm);
+  background-color: var(--subtle);
+}
+
+.connect-model {
+  flex: none;
+  border-radius: 999px;
+  padding-inline: 14px;
+  font-size: 13px;
+}
+
+.round-button {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+  border: 1px solid var(--accent);
+  border-radius: 50%;
+  padding: 0;
+  color: var(--accent-text);
+  background: var(--accent);
+}
+
+.round-button:where(:hover:not(:disabled)) {
+  border-color: var(--accent);
+  background: var(--accent);
+  opacity: 0.85;
+}
+
+.round-button:disabled {
+  border-color: var(--hairline);
+  color: var(--muted);
+  background: var(--soft);
+  opacity: 1;
+}
+
+.round-button-outline {
+  border-color: var(--border);
+  color: var(--text);
+  background: var(--surface);
+}
+
+.round-button-outline:where(:hover:not(:disabled)) {
+  border-color: var(--border);
+  background: var(--hover);
+  opacity: 1;
+}
+
+.composer-footer {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 10px;
+  padding: 0 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.composer-footer p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.composer-footer:not(:has(.model-link, p:not(:empty))) {
+  position: absolute;
+}
+
+.model-link {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 160px;
+  min-height: 24px;
+  border: 0;
+  border-radius: 6px;
+  padding: 2px 6px 2px 4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+  background: transparent;
+}
+
+.model-link select {
+  display: block;
+  min-width: 0;
+  min-height: 26px;
+  margin-top: 0;
+  border-color: transparent;
+  padding: 2px 26px 2px 0;
+  font-size: 12.5px;
+  color: var(--muted);
+  background-color: var(--canvas);
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+
+.model-link select:hover {
+  color: var(--text);
+  background-color: var(--subtle);
+}
+
+.history-sharing {
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--warning-soft);
+  overflow-wrap: anywhere;
+}
+
+.source-chip {
+  justify-self: start;
+  max-width: 100%;
+  margin-left: 2px;
+  border-radius: 999px;
+}
+
+/* Tool menu and tray */
+.tool-anchor {
+  display: contents;
+}
+
+.tool-menu {
+  position: absolute;
+  z-index: 10;
+  left: 0;
+  bottom: calc(100% + 6px);
+  display: grid;
+  gap: 2px;
+  width: max-content;
+  min-width: 220px;
+  max-width: 100%;
+  margin: 0;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  padding: 4px;
+  list-style: none;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.tool-menu button {
+  justify-content: flex-start;
+  width: 100%;
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  text-align: left;
+  font-weight: 400;
+  background: transparent;
+}
+
+.tool-menu button .app-icon {
+  color: var(--muted);
+}
+
+/* Panels above the composer share one capped scroll area so the transcript always keeps room. */
+.dock-panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-height: 0;
+  max-height: 40vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--radius);
+}
+
+.dock-tool-open {
+  max-height: min(62vh, 42rem);
+}
+
+.tool-tray {
+  display: grid;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.tool-tray-head {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--hairline);
+  border-radius: var(--radius) var(--radius) 0 0;
+  padding: 6px 6px 6px 12px;
+  background: var(--surface);
+}
+
+.tool-tray-head h3 {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.tool-tray-body {
+  padding: 12px;
+}
+
+.tool-panel {
+  display: grid;
+  gap: 12px;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.tool-panel h3,
+.tool-panel h4 {
+  font-size: 13px;
+}
+
+.tool-section {
+  display: grid;
+  gap: 10px;
+  border-top: 1px solid var(--hairline);
+  padding-top: 12px;
+}
+
+.reference-list,
+.local-reference {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.reference-row {
+  display: flex;
+  gap: 6px;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.reference-row label,
+.reference-row strong {
+  flex: 1;
+  min-width: 0;
+}
+
+.source-panel textarea {
+  min-height: 6rem;
+  max-height: 18rem;
+  line-height: 1.5;
+}
+
+.source-panel [role='alert'] {
+  color: var(--danger);
+}
+
+.reference-preview {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  background: var(--subtle);
+}
+
+.reference-preview pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 14rem;
+  overflow: auto;
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  font-family: var(--font);
+  font-size: 12.5px;
+  background: var(--surface);
+}
+
+.result-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.result-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  padding: 6px 6px 6px 10px;
+}
+
+.outline-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.outline-list button {
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 30px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 4px 8px;
+  text-align: left;
+  font-weight: 400;
+  background: transparent;
+}
+
+.active-task {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.task-chip {
+  min-width: 0;
+  justify-content: flex-start;
+  color: var(--link);
+  border-color: var(--hairline);
+}
+
+.task-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-picker form {
+  display: grid;
+  gap: 12px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.task-picker .drawer-head,
+.task-picker .button-row {
+  padding: 0;
+  margin: 0;
+}
+
+.task-picker .drawer-head h2 {
+  font-size: 18px;
+}
+
+.task-picker p {
+  margin: 0;
+}
+
+.task-picker .task-instructions {
+  white-space: pre-wrap;
+  color: var(--text);
+}
+
+.context-fields .context-strategy {
+  grid-column: 1 / -1;
+}
+
+.excerpt-navigation {
+  display: grid;
+  gap: 6px;
+}
+
+.excerpt-navigation .chip-select {
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  text-overflow: ellipsis;
+  font-size: 12px;
+}

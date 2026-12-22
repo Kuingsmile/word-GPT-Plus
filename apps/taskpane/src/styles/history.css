@@ -1,0 +1,147 @@
+/* ---------- History drawer ---------- */
+.history-drawer[open] {
+  position: fixed;
+  inset: 0 auto 0 0;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  width: min(340px, 91%);
+  height: 100%;
+  max-height: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
+  border-right: 1px solid var(--hairline);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.drawer-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 8px 6px 14px;
+}
+
+.drawer-head h2 {
+  flex: 1;
+  font-size: 16px;
+}
+
+.history-search {
+  position: relative;
+  margin: 8px 12px 12px;
+}
+
+.history-search svg {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+}
+
+.history-search input[type='search'] {
+  margin: 0;
+  padding-left: 32px;
+  font-size: 13px;
+}
+
+.history-items li,
+.rename-chat {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 4px;
+  border-radius: var(--radius-sm);
+  min-width: 0;
+}
+
+.history-items li:hover {
+  background: var(--subtle);
+}
+
+.history-items li.is-current {
+  background: var(--soft);
+}
+
+.rename-chat {
+  width: 100%;
+  padding: 6px;
+}
+
+.rename-chat input {
+  min-height: 32px;
+  padding: 4px 8px;
+}
+
+.drawer-body {
+  overflow-y: auto;
+  padding: 4px 8px 12px;
+}
+
+.drawer-section-label {
+  margin: 10px 6px 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.history-items {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  justify-content: stretch;
+  flex: 1;
+  min-width: 0;
+  gap: 1px;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  text-align: left;
+  font-weight: 400;
+  background: transparent;
+}
+
+.history-item[aria-current='true'] {
+  color: var(--accent);
+}
+
+.history-title {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+
+.history-meta {
+  overflow-wrap: anywhere;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.drawer-foot {
+  display: grid;
+  gap: 6px;
+  border-top: 1px solid var(--hairline);
+  padding: 10px 12px 12px;
+}
+
+.drawer-foot .fine {
+  overflow-wrap: anywhere;
+}
+
+.history-title .unsent {
+  color: var(--link);
+  font-weight: 600;
+}

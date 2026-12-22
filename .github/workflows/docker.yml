@@ -1,45 +1,32 @@
-name: Build and Push Docker Image
+name: Container build
 
 on:
   push:
-    tags:
-      - '*'
-  workflow_dispatch:
+    branches:
+      - '**'
+  pull_request:
+
+permissions:
+  contents: read
 
 jobs:
-  build-and-push:
+  build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v7
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Login to Docker Hub
-        uses: docker/login-action@v4
+      - uses: actions/checkout@v7
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_ACCESS_TOKEN }}
-
-      - name: Build and Push Docker Image
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: ./Dockerfile
-          push: true
-          tags: kuingsmile/word-gpt-plus:latest
-          platforms: linux/amd64,linux/arm64
-
-      - name: Build and Push Docker Image with Tag
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: ./Dockerfile
-          push: true
-          tags: kuingsmile/word-gpt-plus:${{ github.ref_name }}
-          platforms: linux/amd64,linux/arm64
+          persist-credentials: false
+      - run: docker compose build
+      - name: Verify the loopback HTTP site and cache policy
+        run: |
+          docker compose up --no-build --wait --wait-timeout 60
+          curl --fail --silent --show-error -I http://127.0.0.1:3000/index.html | grep -i 'cache-control: no-cache'
+          for file in Support.html PrivacyPage.html info.css assets/icon-80.png; do
+            curl --fail --silent --show-error "http://127.0.0.1:3000/$file" -o /dev/null
+          done
+          entry=$(curl -fsS http://127.0.0.1:3000/ | grep -oE '/assets/index-[A-Za-z0-9_-]+\.js' | head -1)
+          test -n "$entry"
+          curl -fsSI "http://127.0.0.1:3000$entry" | grep -i 'cache-control: .*immutable'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/missing.js)" = 404
+      - if: always()
+        run: docker compose down
