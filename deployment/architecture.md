@@ -157,6 +157,7 @@ pnpm test:browser
 | `pnpm test:browser` | Production build in an isolated Chrome profile, mocked Office.js and model endpoints, narrow panes, keyboard flows, English and Chinese, accessibility scans, IndexedDB conflicts, edits and recovery |
 | `pnpm verify:clean` | Fresh checkout copy, separate dependency store, frozen install and verification. Supply a new scratch folder each time. |
 | `docker compose up --build --wait` | Serves the local release. The [container workflow](../.github/workflows/docker.yml) verifies the health check, support pages, XML-referenced icons and cache policy. |
+| `helm lint --strict deployment/helm/word-gpt-plus` | Checks the [Helm chart](helm/word-gpt-plus/README.md). The container workflow installs and upgrades it in kind, checks Service routing and team prompts, and validates the existing-claim option with a server-side dry run. |
 
 The browser suite uses installed Chrome or the executable in `CHROME_BIN`. It needs no provider key or Word account.
 With a scratch path it writes screenshots to `screenshots/`. The [startup budget](../scripts/bundle-budget.mjs)

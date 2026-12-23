@@ -1,0 +1,72 @@
+{{- $prompts := .Values.teamPrompts -}}
+{{- if and $prompts.existingConfigMap $prompts.existingClaim -}}
+{{- fail "Choose only one of teamPrompts.existingConfigMap and teamPrompts.existingClaim" -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "word-gpt-plus.fullname" . }}
+  labels:
+    {{- include "word-gpt-plus.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "word-gpt-plus.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "word-gpt-plus.selectorLabels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: static
+          image: {{ printf "%s:%s" .Values.image.repository .Values.image.tag | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+          ports:
+            - name: http
+              containerPort: 80
+          {{- with .Values.env }}
+          env:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /index.html
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /index.html
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 5
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if or $prompts.existingConfigMap $prompts.existingClaim }}
+          volumeMounts:
+            - name: team-prompts
+              mountPath: /opt/word-gpt/taskpane/team-prompts.json
+              subPath: team-prompts.json
+              readOnly: true
+      volumes:
+        - name: team-prompts
+          {{- if $prompts.existingConfigMap }}
+          configMap:
+            name: {{ $prompts.existingConfigMap | quote }}
+            items:
+              - key: team-prompts.json
+                path: team-prompts.json
+          {{- else }}
+          persistentVolumeClaim:
+            claimName: {{ $prompts.existingClaim | quote }}
+            readOnly: true
+          {{- end }}
+      {{- end }}

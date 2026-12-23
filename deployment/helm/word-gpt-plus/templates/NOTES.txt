@@ -1,0 +1,15 @@
+{{- if .Values.ingress.enabled -}}
+Once HTTPS is configured, verify https://{{ .Values.ingress.host }}/index.html from the computer running Word.
+Generate the manifest from the same checkout as the container image.
+
+  pnpm manifest static https://{{ .Values.ingress.host }}
+
+Install release/generated/manifests/manifest-static.xml in Word.
+{{- else -}}
+To test on the computer running Word, keep this command running.
+
+  kubectl -n {{ .Release.Namespace }} port-forward service/{{ include "word-gpt-plus.fullname" . }} 3000:{{ .Values.service.port }}
+
+Open http://localhost:3000/index.html and install release/self-hosted/manifest.xml in Word.
+For remote use, configure HTTPS and generate a manifest for the public origin.
+{{- end }}

@@ -1,0 +1,8 @@
+apiVersion: v2
+name: word-gpt-plus
+description: Serve the Word GPT Plus task pane with the project's static Nginx image
+type: application
+version: 0.1.0
+appVersion: '3.0.0-rc.1'
+kubeVersion: '>=1.19.0-0'
+home: https://github.com/Kuingsmile/word-GPT-Plus

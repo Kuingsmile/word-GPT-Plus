@@ -30,3 +30,32 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/missing.js)" = 404
       - if: always()
         run: docker compose down
+      - name: Install and upgrade the Helm chart in a disposable cluster
+        shell: bash
+        run: |
+          chart=deployment/helm/word-gpt-plus
+          helm lint --strict "$chart"
+          kind create cluster --wait 90s
+          trap 'kind delete cluster' EXIT
+          kind load docker-image word-gpt-plus-static:local
+          helm install office "$chart" --wait --timeout 2m
+          kubectl -n kube-system rollout status deployment/coredns --timeout=2m
+          kubectl exec deployment/word-gpt-office -- wget -qO- http://word-gpt-office/index.html \
+            | grep 'Word GPT Plus'
+
+          kubectl create configmap prompts --from-file=team-prompts.json=deployment/team-prompts.example.json
+          helm upgrade office "$chart" \
+            --set service.type=NodePort,service.port=8080 \
+            --set ingress.enabled=true,ingress.host=word.example.com,ingress.tlsSecretName=word-tls \
+            --set teamPrompts.existingConfigMap=prompts,resources.requests.cpu=25m \
+            --set-string 'env[0].name=TZ,env[0].value=UTC'
+          kubectl rollout status deployment/word-gpt-office --timeout=2m
+          kubectl get deployment word-gpt-office -o json | jq -e '.spec.template.spec.containers[0] |
+            .resources.requests.cpu == "25m" and .env[0] == {"name":"TZ","value":"UTC"}'
+          kubectl get ingress word-gpt-office -o json | jq -e '.spec |
+            .tls[0].secretName == "word-tls" and .rules[0].http.paths[0].backend.service.port.number == 8080'
+          kubectl exec deployment/word-gpt-office -- wget -qO- http://word-gpt-office:8080/team-prompts.json \
+            | cmp - deployment/team-prompts.example.json
+
+          helm template preview "$chart" --set service.type=LoadBalancer,teamPrompts.existingClaim=prompts \
+            | kubectl apply --dry-run=server -f -

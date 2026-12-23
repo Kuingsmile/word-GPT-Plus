@@ -68,7 +68,7 @@ styles and icons. Sideload the matching XML on the Word device, then use **Conne
 ## Team prompts
 
 One administrator can publish a read-only prompt library for everyone using the same self-hosted site.
-Use the [static site](#publish-a-static-site) or [Docker Compose](#docker-compose) behind your team's HTTPS
+Use a [static site](#publish-a-static-site), [Docker Compose](#docker-compose) or [Kubernetes](#kubernetes-with-helm) behind your team's HTTPS
 gateway. Install the manifest for that site on each device. Instant Use skips team prompts. The ZIP's loopback
 launcher serves only its verified release files.
 
@@ -136,6 +136,14 @@ then install the [self-hosted manifest](../release/self-hosted/manifest.xml) in 
 Compose binds to `127.0.0.1` on the host. If you set `WORD_GPT_STATIC_PORT=8080`, generate the matching XML with
 `pnpm manifest self-hosted http://localhost:8080`. This port setting is independent of the release ZIP's origin overrides.
 For remote access, serve the site over HTTPS and generate the manifest for that origin.
+
+## Kubernetes with Helm
+
+The [Helm chart](helm/word-gpt-plus/README.md) deploys the same static Nginx image as Compose.
+Load the local image into a kind cluster or push your build to a registry your nodes can access.
+The chart defaults to an internal Service. For remote Word clients, configure HTTPS at the Ingress
+or your gateway and [generate a manifest](#build-and-choose-a-manifest) for that exact origin.
+You can mount [team prompts](#team-prompts) from an existing ConfigMap or persistent volume claim.
 
 ## Word installation
 

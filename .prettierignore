@@ -5,5 +5,7 @@ coverage/
 public/
 release/
 pnpm-lock.yaml
+# Helm templates mix Go template expressions with YAML.
+deployment/helm/word-gpt-plus/templates/
 # Prose is maintained separately from the code formatting check.
 *.md

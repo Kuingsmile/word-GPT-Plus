@@ -154,6 +154,15 @@ Word GPT Plus 是一款开源的 Microsoft Word 加载项，将您自选的 AI �
 </details>
 
 <details>
+<summary><strong>使用 Helm 部署到 Kubernetes</strong></summary>
+
+使用 [Helm Chart](deployment/helm/word-gpt-plus/README.md) 部署与 Docker Compose 相同的静态站点镜像。
+部署指南介绍了如何在本地 kind 集群中试用、从镜像仓库部署并配置 HTTPS Ingress，以及如何挂载团队提示词。
+请按用户实际访问的 HTTPS 地址生成 Word 加载项清单。
+
+</details>
+
+<details>
 <summary><strong>源码构建与静态 HTTPS 托管</strong></summary>
 
 *需要 `package.json` 中指定的 Node.js 与 pnpm 版本。*

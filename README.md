@@ -154,6 +154,15 @@ Choose the deployment method that best suits your needs. Both hosted and self-ho
 </details>
 
 <details>
+<summary><strong>Kubernetes with Helm</strong></summary>
+
+Use the [Helm chart](deployment/helm/word-gpt-plus/README.md) to deploy the same static image as Docker Compose.
+The guide covers a local kind cluster, a registry image with HTTPS Ingress, and optional team prompts.
+Generate the Word manifest for the exact HTTPS origin that users will open.
+
+</details>
+
+<details>
 <summary><strong>Build from Source / Static HTTPS Hosting</strong></summary>
 
 *Requires the Node.js and pnpm versions pinned in `package.json`.*

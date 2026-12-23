@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added a [Helm chart](deployment/helm/word-gpt-plus/README.md) for Kubernetes deployments with optional HTTPS Ingress and read-only team prompts ([#150](https://github.com/Kuingsmile/word-GPT-Plus/issues/150)).
 - Added **Apply DOCX template** to copy matching styles and page settings between local Word files and download the formatted result ([#168](https://github.com/Kuingsmile/word-GPT-Plus/issues/168)).
 - Reduced first-load JavaScript by using native IndexedDB transactions and loading document tools on the first Word read. The browser budget covers requests after the pane mounts.
 - Preserved compatible WordGPTPlus workspaces and added tests for interrupted saves and newer databases. Export a backup before upgrading if you might need to run an older build.

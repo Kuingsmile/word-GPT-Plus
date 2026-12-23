@@ -1,0 +1,34 @@
+{{- if .Values.ingress.enabled -}}
+{{- $host := required "Set ingress.host to the task pane hostname when ingress.enabled is true" .Values.ingress.host -}}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "word-gpt-plus.fullname" . }}
+  labels:
+    {{- include "word-gpt-plus.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.ingress.tlsSecretName }}
+  tls:
+    - hosts:
+        - {{ $host | quote }}
+      secretName: {{ . | quote }}
+  {{- end }}
+  rules:
+    - host: {{ $host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "word-gpt-plus.fullname" . }}
+                port:
+                  number: {{ .Values.service.port }}
+{{- end }}

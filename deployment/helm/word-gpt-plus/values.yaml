@@ -1,0 +1,39 @@
+replicaCount: 1
+
+# The default matches docker compose build. Load it onto the nodes or set a registry image.
+image:
+  repository: word-gpt-plus-static
+  tag: local
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Kubernetes EnvVar entries for the container. Model settings stay in the Word task pane.
+env: []
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 16Mi
+  limits:
+    cpu: 250m
+    memory: 128Mi
+
+service:
+  type: ClusterIP
+  port: 80
+  # Leave unset for automatic allocation with NodePort or LoadBalancer.
+  nodePort: null
+  annotations: {}
+
+# Serve the entire site at the root of one host. Terminate HTTPS at the Ingress or upstream.
+ingress:
+  enabled: false
+  className: ''
+  annotations: {}
+  host: ''
+  tlsSecretName: ''
+
+# Optional read-only team-prompts.json from one existing resource in the release namespace.
+teamPrompts:
+  existingConfigMap: ''
+  existingClaim: ''

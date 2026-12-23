@@ -1,0 +1,9 @@
+# Keep local prompt packs, credentials and previous packages out of Helm releases.
+team-prompts.json
+.env*
+credentials.env
+*.pem
+*.key
+*.pfx
+*.p12
+*.tgz
