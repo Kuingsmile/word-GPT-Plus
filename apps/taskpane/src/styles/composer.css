@@ -463,7 +463,23 @@
   line-height: 1.5;
 }
 
-.source-panel [role='alert'] {
+.template-panel {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.template-panel input::file-selector-button {
+  margin-right: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 5px 9px;
+  font: inherit;
+  color: var(--text);
+  background: var(--subtle);
+  cursor: pointer;
+}
+
+:is(.source-panel, .template-panel) [role='alert'] {
   color: var(--danger);
 }
 

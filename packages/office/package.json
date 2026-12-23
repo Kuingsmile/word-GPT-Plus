@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./bootstrap": "./src/bootstrap.ts",
     "./docx": "./src/docx.ts",
+    "./docx-template": "./src/docx-template.ts",
     "./production": "./src/production.ts",
     "./capabilities": "./src/capabilities.ts"
   },

@@ -60,6 +60,7 @@ Word GPT Plus is an open-source Microsoft Word add-in that brings your choice of
   - Compare proposed edits side by side, revise individual suggestions, and approve only the changes you want
   - Generate native Word **Tracked Changes** for supported text edits on compatible desktop Word
   - Organize headings, paragraphs, lists, and tables with explicit style recipes
+  - Apply a DOCX template to another file locally and download a formatted copy
   - Preview and convert supported Markdown (headings, lists, emphasis, tables, links) into Word formatting, or insert literal text
 
 - **Local Drafts, Writing Tasks & Reference Sources**:
@@ -327,7 +328,17 @@ shares the chosen instructions with your model.
 - Limits: A downloaded DOCX supports up to 32,768 UTF-16 units and 512 blocks; a single insertion into Word supports up to 32,768 units and 256 blocks.
 - Return to an active draft in the same chat via **+ → Resume local draft**. Draft revisions stay in memory until the pane closes and are never sent to the model.
 
-### 6. Reference Sources
+### 6. Apply a DOCX Template
+
+1. Save both files, then choose **+ → Apply DOCX template**. Select `template.docx` as **Template DOCX** and `user.docx` as **Document to format**.
+2. Check **Formatting options**. By default the copy uses the template’s document defaults, matching paragraph and character styles, and the last template section’s page size and margins throughout. Turn off the page option to keep the original layout.
+3. Review the changed style names and section count. Choose **Download formatted copy** to save `user-formatted.docx`. Both originals and the open Word document stay unchanged. This works locally without a model.
+
+For best results, use the same named styles in both files, such as **Normal** and **Heading 1**. If the template uses hand-formatted examples, you can also use the first nonempty body paragraph of each style and its first text run. Manual formatting in the destination takes precedence unless you choose to override conflicting fonts, sizes, colors, spacing, alignment and indents in body paragraphs.
+
+The tool reads formatting stored in Word. It cannot interpret written instructions or infer which paragraphs should be headings. The copy keeps the destination’s theme, numbering, table styles, images, links, headers and footers. Use standard, unsigned, unencrypted `.docx` files with styles, up to 8 MiB each (main and style XML up to 2 MiB per part).
+
+### 7. Reference Sources
 
 1. Open **+ → Reference sources**, paste text, or click **Open local file**.
 2. Inspect the extracted text, pick a section if needed, edit the title and excerpt, and click **Add excerpt**.
@@ -336,7 +347,7 @@ shares the chosen instructions with your model.
 - **Supported files**: Unencrypted `.docx` up to 8 MiB (main XML up to 2 MiB) and UTF-8 `.txt` / `.md` up to 1 MiB. Extracts body text only (no layout, headers, comments, or embedded media).
 - **Limits**: Up to 4 excerpts of 8,192 UTF-16 units each (subject to request capacity). File contents stay in memory until you switch chats or close the pane.
 
-### 7. Configuration Tips
+### 8. Configuration Tips
 
 - **Temperature**: Leave unset to use the model default, use lower values (0.2–0.5) for factual/editing work, or higher values (0.7–1.0) for creative drafting.
 - **Token Limits**: Configure context window and max output tokens per profile in **Connection**.

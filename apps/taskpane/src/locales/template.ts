@@ -1,0 +1,38 @@
+const en = {
+  help: 'Match paragraph and character styles by name. Both files stay on this device.',
+  template: 'Template DOCX',
+  document: 'Document to format',
+  limits: 'Use unencrypted .docx files up to 8 MiB each.',
+  options: 'Formatting options',
+  layout: 'Use page size and margins from the template’s last section throughout the copy',
+  examples: 'Use the first paragraph of each style and its first text run as a formatting example',
+  override: 'Override manual fonts, sizes, colors, spacing, alignment and indents in body text',
+  defaults: 'Document defaults updated',
+  styles: 'Styles updated',
+  sections: 'Sections with new page settings',
+  paragraphs: 'Paragraphs with manual formatting removed',
+  noChanges: 'No formatting changes found. Check the style names or try using the template’s example paragraphs.',
+  unreadable:
+    'Could not read this DOCX. Try saving it again in Word with standard styles, without macros or a signature.',
+  failed: 'Could not prepare the copy. Try smaller files.',
+  download: 'Download formatted copy',
+}
+const zh: typeof en = {
+  help: '按名称匹配段落样式和字符样式。两个文件都只在本机处理。',
+  template: '模板 DOCX',
+  document: '待排版文档',
+  limits: '请选择未加密的 .docx 文件，每个文件不超过 8 MiB。',
+  options: '排版选项',
+  layout: '将模板最后一节的纸张大小和页边距应用到所有节',
+  examples: '使用模板中各样式的首个示例段落及其首组文字的格式',
+  override: '覆盖正文中手动设置的字体、字号、颜色、间距、对齐方式和缩进',
+  defaults: '已更新文档默认格式',
+  styles: '已更新的样式',
+  sections: '已更新页面设置的节数',
+  paragraphs: '已清除手动格式的段落数',
+  noChanges: '没有发现格式变化。请检查样式名称，或尝试使用模板中的示例段落。',
+  unreadable: '无法读取此 DOCX。请在 Word 中使用标准样式另存为不含宏或数字签名的文档。',
+  failed: '无法生成副本。请尝试较小的文件。',
+  download: '下载排版后的副本',
+}
+export const templateMessages = (locale: string) => (locale === 'zh-cn' ? zh : en)

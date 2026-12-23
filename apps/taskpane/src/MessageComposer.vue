@@ -69,7 +69,7 @@ import type { Starter } from './ChatWelcome.vue'
 import ComposerAttachments from './ComposerAttachments.vue'
 import ComposerFooter from './ComposerFooter.vue'
 import ComposerInput from './ComposerInput.vue'
-import ComposerToolbar from './ComposerToolbar.vue'
+import ComposerToolbar, { type ComposerTool } from './ComposerToolbar.vue'
 import type { ConversationController } from './conversation-controller.ts'
 import type { Workflow } from './document-pipeline.ts'
 import type { ModelSession } from './model-session.ts'
@@ -128,7 +128,7 @@ const composerInput = ref<InstanceType<typeof ComposerInput>>()
 const toolbar = ref<InstanceType<typeof ComposerToolbar>>()
 const attachments = ref<InstanceType<typeof ComposerAttachments>>()
 const sending = ref(false)
-const tool = ref<'' | 'sources' | 'organization'>('')
+const tool = ref<ComposerTool>('')
 const tasksOpen = ref(false)
 
 const busy = computed(

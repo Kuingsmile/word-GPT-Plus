@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { unzipSync } from 'fflate'
+import { unzipSync, zipSync } from 'fflate'
 
+import { unpackDocx } from '../apps/taskpane/src/docx-archive.ts'
 import { convertDraftDocument, convertNewContent } from '../packages/core/src/markdown.ts'
 import { newContentText } from '../packages/core/src/rich-content.ts'
 import { limits } from '../packages/core/src/validation.ts'
@@ -10,6 +11,40 @@ import { buildDraftDocx } from '../packages/office/src/docx.ts'
 import { compileNewContent } from '../packages/office/src/new-content-ooxml.ts'
 
 const read = (archive, path = 'word/document.xml') => Buffer.from(unzipSync(archive)[path]).toString()
+
+test('Local DOCX readers only expand the parts their workflow needs', () => {
+  const parts = unzipSync(buildDraftDocx(convertDraftDocument('Local text', 'plain')))
+  parts['word/media/image1.png'] = Uint8Array.of(1, 2, 3)
+  const { buffer } = zipSync(parts)
+  assert.deepEqual(Object.keys(unpackDocx(buffer, 'reference')), ['word/document.xml'])
+  const template = unpackDocx(buffer, 'template')
+  assert.deepEqual(template['word/styles.xml'], parts['word/styles.xml'])
+  assert.equal(template['word/media/image1.png'], undefined)
+  assert.equal(template['word/numbering.xml'], undefined)
+  assert.deepEqual(unpackDocx(buffer, 'document'), parts)
+})
+
+test('Formatting rejects unsafe or oversized archives before creating a copy', () => {
+  const main = 'word/document.xml'
+  const data = Uint8Array.of(42)
+  for (const name of [
+    '../other',
+    'word/../file',
+    'word\\file',
+    'Word/Document.xml',
+    'word/vbaProject.bin',
+    '_xmlsignatures/sig1.xml',
+  ]) {
+    const archive = zipSync({ [main]: data, [name]: data })
+    assert.throws(() => unpackDocx(archive.buffer, 'document'))
+  }
+  assert.throws(() => unpackDocx(new ArrayBuffer(8_388_609), 'document'), /file_size/)
+  const oversized = zipSync({ [main]: data, 'word/styles.xml': new Uint8Array(2_097_153) })
+  assert.throws(() => unpackDocx(oversized.buffer, 'template'), /document_part/)
+  assert.deepEqual(unpackDocx(oversized.buffer, 'reference')[main], data)
+  const many = Object.fromEntries(Array.from({ length: 1024 }, (_, i) => ['part' + i, data]))
+  assert.throws(() => unpackDocx(zipSync({ [main]: data, ...many }).buffer, 'document'), /archive_size/)
+})
 
 test('A standalone Word document preserves Unicode runs, literal markup, tabs and blank lines', () => {
   const source = 'A'.repeat(8191) + '🌍中文 & <w:field/>\n\nA\tB'

@@ -38,6 +38,11 @@
               <AppIcon name="styles" :size="16" /><span>{{ ui('Organization and styles') }}</span>
             </button>
           </li>
+          <li>
+            <button type="button" :aria-pressed="tool === 'template'" @click="openTool('template')">
+              <AppIcon name="copy" :size="16" /><span>{{ ui('Apply DOCX template') }}</span>
+            </button>
+          </li>
         </ul>
       </span>
       <select
@@ -101,7 +106,8 @@ const { controller, visible, busy } = defineProps<{
   sendDisabled: boolean
 }>()
 const workflow = defineModel<Workflow>({ required: true })
-const tool = defineModel<'' | 'sources' | 'organization'>('tool', { required: true })
+export type ComposerTool = '' | 'sources' | 'organization' | 'template'
+const tool = defineModel<ComposerTool>('tool', { required: true })
 const emit = defineEmits<{ connection: []; localDraft: []; tasks: []; stop: [] }>()
 const running = computed(() => controller.running)
 const view = computed(() => controller.chatView)
@@ -124,7 +130,7 @@ function openTasks() {
   toolMenu.value = false
   emit('tasks')
 }
-function openTool(name: 'organization' | 'sources') {
+function openTool(name: ComposerTool) {
   tool.value = name
   toolMenu.value = false
 }

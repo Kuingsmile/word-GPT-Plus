@@ -12,6 +12,7 @@ export const uiMessages: Record<string, string> = {
     '模型可通过已启用的工具获取摘录、批注和文档属性。',
   'Send shares excerpts from this range with the selected model.': '发送时，所选模型将收到此范围内的摘录。',
   'Organization and styles': '文档组织与样式',
+  'Apply DOCX template': '套用 DOCX 模板',
   'Include earlier messages from other providers or imports': '包括来自其他提供商或导入的历史消息',
   'Enable a tool or choose a Word range.': '请启用工具或选择 Word 范围。',
   'Each window covers up to {0} paragraphs. A request considers up to {1} blocks.':

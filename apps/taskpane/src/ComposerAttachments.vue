@@ -21,9 +21,9 @@
       @keydown.esc="escape"
     >
       <div class="tool-tray-head">
-        <AppIcon :name="tool === 'organization' ? 'styles' : 'book'" :size="16" />
+        <AppIcon :name="tool === 'template' ? 'copy' : tool === 'organization' ? 'styles' : 'book'" :size="16" />
         <h3 :id="`tool-title-${tool}`" tabindex="-1">
-          {{ tool === 'organization' ? ui('Organization and styles') : sourceText.title }}
+          {{ toolTitle }}
         </h3>
         <button
           type="button"
@@ -50,6 +50,7 @@
           :available="proposalAvailable"
           :language="language"
         />
+        <TemplatePanel v-if="tool === 'template'" />
       </div>
     </section>
     <button v-if="sourceCount && tool !== 'sources'" type="button" class="btn-sm source-chip" @click="tool = 'sources'">
@@ -113,6 +114,7 @@ import type { ContextScope } from '@word-gpt-plus/core'
 import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 
 import AppIcon from './AppIcon.vue'
+import type { ComposerTool } from './ComposerToolbar.vue'
 import type { ConversationController } from './conversation-controller.ts'
 import type { Workflow } from './document-pipeline.ts'
 import DocumentContext from './DocumentContext.vue'
@@ -123,6 +125,7 @@ import { useUiLanguage } from './ui-language.ts'
 
 const SourcesPanel = defineAsyncComponent(() => import('./SourcesPanel.vue'))
 const OrganizationPanel = defineAsyncComponent(() => import('./OrganizationPanel.vue'))
+const TemplatePanel = defineAsyncComponent(() => import('./TemplatePanel.vue'))
 
 const { language, ui } = useUiLanguage()
 const { controller } = defineProps<{
@@ -136,13 +139,17 @@ const { controller } = defineProps<{
 const emit = defineEmits<{ tasks: []; clearTask: []; focusToolbar: [] }>()
 const scopeMode = defineModel<'none' | ContextScope['mode']>({ required: true })
 const strategy = defineModel<NonNullable<ContextScope['strategy']>>('strategy', { required: true })
-const tool = defineModel<'' | 'sources' | 'organization'>('tool', { required: true })
+const tool = defineModel<ComposerTool>('tool', { required: true })
 const session = controller.session
 const documentAvailable = computed(() => controller.context.scopes.length > 0)
 const organizationSnapshot = computed(() => controller.edits.organizationSnapshot)
 const selectedRecipe = computed(() => controller.tasks.current)
 const recipeText = computed(() => recipeMessages(language.value))
-const sourceText = computed(() => sourceMessages(language.value))
+const toolTitle = computed(() => {
+  if (tool.value === 'template') return ui('Apply DOCX template')
+  if (tool.value === 'organization') return ui('Organization and styles')
+  return sourceMessages(language.value).title
+})
 const proposalAvailable = computed(() => controller.edits.proposalAvailable)
 const sourceCount = computed(() => controller.sources.entries.length)
 const contextPanel = ref<InstanceType<typeof DocumentContext>>()
