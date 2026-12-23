@@ -1,6 +1,18 @@
 const en = {
   title: 'Task recipes and local packs',
   recipe: 'Library task',
+  teamOnly: 'Show only team prompts',
+  teamLoading: 'Checking for team prompts…',
+  teamUnavailable: 'Could not load team prompts. Reopen Writing tasks to try again.',
+  teamRemoved:
+    'The site no longer lists your current prompt. It remains active in this chat until you change or remove it.',
+  teamUse: 'This version stays in this chat. When you send, your model receives the task instructions.',
+  teamExport: 'Export team prompts',
+  teamPublish:
+    'Save personal tasks first, then select up to 24. Increase the pack version for each update. Review the downloaded file and publish it at /team-prompts.json on your private site.',
+  teamName: 'Team name',
+  teamDownload: 'Download team-prompts.json',
+  teamExportFailed: 'Check the pack version, task IDs and 128 KiB size limit.',
   selected: 'Use for next requests',
   default: 'Set as default',
   edit: 'Edit personal copy',
@@ -69,6 +81,17 @@ const en = {
 const zh: typeof en = {
   title: '可复用任务与本地任务包',
   recipe: '任务库',
+  teamOnly: '仅显示团队提示词',
+  teamLoading: '正在检查团队提示词…',
+  teamUnavailable: '无法加载团队提示词。请重新打开“写作任务”重试。',
+  teamRemoved: '站点已不再提供当前提示词。在更换或移除之前，此提示词仍用于当前对话。',
+  teamUse: '此版本仅用于当前对话。发送消息时，所选模型会收到任务指令。',
+  teamExport: '导出团队提示词',
+  teamPublish:
+    '请先保存个人任务，再选择最多 24 个任务。每次更新时请递增任务包版本。检查下载的文件后，将其发布到团队私有站点的 /team-prompts.json。',
+  teamName: '团队名称',
+  teamDownload: '下载 team-prompts.json',
+  teamExportFailed: '请检查任务包版本、任务标识和 128 KiB 大小限制。',
   selected: '用于后续请求',
   default: '设为默认任务',
   edit: '编辑个人副本',

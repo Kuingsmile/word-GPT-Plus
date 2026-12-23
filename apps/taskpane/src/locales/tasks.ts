@@ -17,6 +17,8 @@ export function taskName(
   language: Settings['language'],
   recipe: Pick<LibraryRecipe, 'id' | 'name' | 'provenance'>,
 ): string {
+  if (recipe.provenance.origin === 'team_pack')
+    return `${language === 'zh-cn' ? '团队' : 'Team'} v${recipe.provenance.version} · ${recipe.name}`
   return language === 'zh-cn' && recipe.provenance.origin === 'builtin'
     ? (titles[recipe.id] ?? recipe.name)
     : recipe.name

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath, URL } from 'node:url'
 
 import vue from '@vitejs/plugin-vue'
@@ -14,6 +14,8 @@ function developmentTls(env) {
 }
 
 export default defineConfig(({ command, mode }) => {
+  if (command === 'build' && existsSync(new URL('./public/team-prompts.json', import.meta.url)))
+    throw new Error('Keep team-prompts.json outside public/ and deploy it separately on the private site.')
   const env = loadEnv(mode, repositoryRoot, 'WORD_GPT_')
   const port = env.WORD_GPT_TASKPANE_PORT ?? '3000'
   if (command === 'serve' && (!/^[1-9]\d{0,4}$/.test(port) || Number(port) > 65535))

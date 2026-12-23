@@ -65,6 +65,48 @@ while existing panes finish their sessions. If an asset is missing, save or down
 Verify that the site serves `index.html`, `Support.html`, `PrivacyPage.html`, and the referenced scripts,
 styles and icons. Sideload the matching XML on the Word device, then use **Connection → Test connection** with your model.
 
+## Team prompts
+
+One administrator can publish a read-only prompt library for everyone using the same self-hosted site.
+Use the [static site](#publish-a-static-site) or [Docker Compose](#docker-compose) behind your team's HTTPS
+gateway. Install the manifest for that site on each device. Instant Use skips team prompts. The ZIP's loopback
+launcher serves only its verified release files.
+
+**Restrict access before publishing.** Protect both the site and `/team-prompts.json` with your organization's
+access controls. Anyone who can retrieve the file can read every prompt. Test the file URL with an unauthorized
+session and confirm it cannot download the pack. Keep client information and credentials out of the templates.
+
+1. Open **Preferences → Tasks** and use **Create task** or **Edit personal copy** to save each template.
+2. Open **Export team prompts**, enter the team name and pack version, select the tasks to share and click
+   **Download team-prompts.json**. This downloads a file locally. Review the instructions, prompts and parameter
+   defaults before publishing. You can also use a single **Export task JSON** file or edit the
+   [example pack](team-prompts.example.json). The limit is 24 tasks and 128 KiB of UTF-8 JSON.
+3. Serve the file at `/team-prompts.json` on the exact origin of the add-in, with `Content-Type: application/json`
+   and `Cache-Control: private, no-store`. Use the existing site session and a direct response without redirects.
+   Keep the file outside the source tree, container image and release ZIP.
+4. In a second profile, open **+ → Writing tasks → Show only team prompts**. Check the version and publisher,
+   review the instructions and click **Use task**. The choice applies to this chat. Sending a message shares the
+   selected instructions with the configured model. Saved chats and workspace backups can contain that text.
+
+To update the library, increase the pack version and replace the file. When editing JSON, keep IDs stable and
+increment the revision of each changed task. Each opening of **Writing tasks** checks the site again. Choose
+**Use task** to adopt the new version in an existing chat. Removing the file (HTTP 404 or 204) stops offering
+the library. It does not recall an already selected prompt or erase saved messages. Personal tasks, installed
+packs and defaults stay separate.
+
+For Docker Compose, add a read-only bind mount under `services.static` in a private Compose override.
+For example, with the file on the Docker host at `/srv/word-gpt/team-prompts.json`, use
+
+```yaml
+services:
+  static:
+    volumes:
+      - /srv/word-gpt/team-prompts.json:/opt/word-gpt/taskpane/team-prompts.json:ro
+```
+
+Create the file before starting Compose. If your deployment replaces the mounted file by renaming it,
+recreate the container to pick up the new file. Keep the loopback port behind the protected gateway.
+
 ## HTTPS and local models
 
 For a browser preview, run `pnpm dev:browser`. To test in Word, run `pnpm dev` and install the XML from

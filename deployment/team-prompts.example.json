@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "kind": "recipe_pack",
+  "id": "review_team",
+  "version": 1,
+  "name": "Document review",
+  "publisher": "Example team",
+  "recipes": [
+    {
+      "id": "deadlines",
+      "revision": 1,
+      "name": "Find deadlines",
+      "systemPrompt": "List deadlines for {{party}}. Quote each supporting passage. Flag dates that are unclear.",
+      "userPrompt": "Which deadlines apply to {{party}}?",
+      "task": {
+        "workflow": "ask",
+        "context": "text_or_document",
+        "parameters": [{ "id": "party", "label": "Party", "value": "the supplier" }]
+      }
+    },
+    {
+      "id": "follow_up",
+      "revision": 1,
+      "name": "Draft a follow-up",
+      "systemPrompt": "Write a short email using only the supplied notes. Keep open questions separate from decisions.",
+      "userPrompt": "Draft a follow-up from these notes.",
+      "task": { "workflow": "draft", "context": "none", "parameters": [] }
+    }
+  ]
+}

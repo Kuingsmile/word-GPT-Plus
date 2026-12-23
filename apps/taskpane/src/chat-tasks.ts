@@ -11,16 +11,17 @@ export class ChatTasks {
   }
   get current(): LibraryRecipe | null {
     if (this.override === undefined) return this.repository.selectedRecipe
-    if (!this.override) return null
-    const chosen = this.override
+    return this.override && this.available(this.override) ? this.override : null
+  }
+  private available(chosen: LibraryRecipe): boolean {
+    // A team task is the exact version reviewed in this chat, independent of later site updates.
+    if (chosen.provenance.origin === 'team_pack') return true
     return this.repository.recipes.some(
       recipe =>
         recipe.id === chosen.id &&
         recipe.revision === chosen.revision &&
         recipe.provenance.version === chosen.provenance.version,
     )
-      ? chosen
-      : null
   }
   reset(): void {
     this.override = undefined
@@ -32,9 +33,8 @@ export class ChatTasks {
     const recipe = this.current
     return recipe ? pinRecipe(recipe) : null
   }
-  choose(id: string, values: string[]): LibraryRecipe {
-    const recipe = this.repository.recipes.find(item => item.id === id)
-    if (!recipe || values.length !== recipe.task.parameters.length) throw new Error('recipe_conflict')
+  choose(recipe: LibraryRecipe, values: string[]): LibraryRecipe {
+    if (!this.available(recipe) || values.length !== recipe.task.parameters.length) throw new Error('recipe_conflict')
     const task = parseContract(RecipeTaskSchema, {
       ...recipe.task,
       parameters: recipe.task.parameters.map((p, index) => ({ ...p, value: values[index] })),

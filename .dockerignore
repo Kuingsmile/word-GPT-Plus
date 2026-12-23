@@ -9,6 +9,7 @@ docs
 .local
 **/.env*
 **/credentials.env
+**/team-prompts.json
 **/*.pem
 **/*.key
 **/*.pfx

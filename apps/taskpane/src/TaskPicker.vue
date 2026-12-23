@@ -10,6 +10,12 @@
       <label v-if="library.length > 6"
         >{{ ui('Find a task') }}<input v-model="filter" type="search" :placeholder="ui('Search task names')"
       /></label>
+      <label v-if="teamPack">
+        <input v-model="teamOnly" type="checkbox" />{{ t.teamOnly }} ({{ teamPack.recipes.length }})
+      </label>
+      <p v-else-if="teamLoading" class="fine" role="status">{{ t.teamLoading }}</p>
+      <p v-else-if="teamFailed" class="fine" role="status">{{ t.teamUnavailable }}</p>
+      <p v-if="teamRemoved" class="fine" role="status">{{ t.teamRemoved }}</p>
       <p v-if="!matches.length" role="status">{{ ui('No matching tasks') }}</p>
       <label v-else>
         {{ t.recipe }}
@@ -28,11 +34,14 @@
             :required="recipe.provenance.origin === 'builtin'"
           />
         </label>
-        <details class="disclosure" :open="recipe.provenance.origin === 'manual_pack'">
+        <details :key="recipe.id" class="disclosure" :open="isTeam || recipe.provenance.origin === 'manual_pack'">
           <summary>{{ t.system }}</summary>
-          <p>{{ valueText(recipe.provenance.origin) }} · {{ t.revision }} {{ recipe.revision }}</p>
+          <p v-if="isTeam && teamPack" class="fine">
+            {{ teamPack.name }} · v{{ teamPack.version }} · {{ teamPack.publisher }} · r{{ recipe.revision }}
+          </p>
+          <p v-else>{{ valueText(recipe.provenance.origin) }} · {{ t.revision }} {{ recipe.revision }}</p>
           <p class="task-instructions">{{ preview?.systemPrompt }}</p>
-          <p v-if="preview?.userPrompt">{{ preview.userPrompt }}</p>
+          <p v-if="preview?.userPrompt" class="task-instructions">{{ preview.userPrompt }}</p>
         </details>
         <label v-if="hasMessage && preview?.userPrompt">
           <input v-model="replace" type="checkbox" />{{ ui('Replace my message with the task prompt') }}
@@ -41,7 +50,10 @@
           {{ ui('Open an editable Word document to use this style task.') }}
         </p>
         <p v-if="failed || !preview" role="alert">{{ t.failure }}</p>
-        <p class="fine">{{ ui('Used in this chat only. You can change saved tasks in Preferences.') }}</p>
+        <p v-if="!isTeam" class="fine">
+          {{ ui('Used in this chat only. You can change saved tasks in Preferences.') }}
+        </p>
+        <p v-else-if="workflow !== 'style'" class="fine">{{ t.teamUse }}</p>
       </template>
       <div class="button-row button-row-end">
         <button type="button" @click="dismiss">{{ ui('Cancel') }}</button>
@@ -54,13 +66,14 @@
 </template>
 
 <script setup lang="ts">
-import { type LibraryRecipe, pinRecipe } from '@word-gpt-plus/core'
-import { computed, onMounted, ref, watch } from 'vue'
+import { type LibraryRecipe, packRecipes, pinRecipe, type RecipePack } from '@word-gpt-plus/core'
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 
 import AppIcon from './AppIcon.vue'
 import type { ChatTasks } from './chat-tasks.ts'
 import { recipeMessages } from './locales/recipes.ts'
 import { taskName } from './locales/tasks.ts'
+import { loadTeamPrompts } from './team-prompts.ts'
 import { useUiLanguage } from './ui-language.ts'
 
 const { tasks, library, canEdit } = defineProps<{
@@ -77,14 +90,30 @@ const picker = ref<HTMLSelectElement>()
 const initial = tasks.current
 const choice = ref(initial?.id ?? 'builtin_summary')
 const filter = ref('')
-const matches = computed(() =>
-  library.filter(item => taskName(language.value, item).toLowerCase().includes(filter.value.trim().toLowerCase())),
+const teamPack = shallowRef<RecipePack | null>(null)
+const teamLoading = ref(true)
+const teamFailed = ref(false)
+const teamOnly = ref(false)
+const team = computed(() => (teamPack.value ? packRecipes(teamPack.value, null) : []))
+const teamRemoved = computed(
+  () =>
+    !teamLoading.value &&
+    !teamFailed.value &&
+    initial?.provenance.origin === 'team_pack' &&
+    !team.value.some(item => item.id === initial.id),
 )
-watch(matches, items => {
+const matches = computed(() =>
+  (teamOnly.value ? team.value : [...library, ...team.value]).filter(item =>
+    taskName(language.value, item).toLowerCase().includes(filter.value.trim().toLowerCase()),
+  ),
+)
+watch([matches, teamLoading], ([items, loading]) => {
+  if (loading && initial?.provenance.origin === 'team_pack' && choice.value === initial.id && !filter.value) return
   if (!items.some(item => item.id === choice.value)) choice.value = items[0]?.id ?? ''
 })
 const drafts = new Map<string, string[]>()
-const recipe = computed(() => (initial?.id === choice.value ? initial : library.find(r => r.id === choice.value)))
+const recipe = computed(() => matches.value.find(r => r.id === choice.value))
+const isTeam = computed(() => recipe.value?.provenance.origin === 'team_pack')
 const workflow = computed(() => {
   const preferred = recipe.value?.task.workflow ?? 'ask'
   return preferred === 'propose' && !canEdit ? 'draft' : preferred
@@ -93,10 +122,18 @@ const values = ref<string[]>([])
 const replace = ref(false)
 const failed = ref(false)
 watch(
-  choice,
+  () => recipe.value?.id,
   (next, previous) => {
     if (previous) drafts.set(previous, values.value)
-    values.value = drafts.get(next) ?? recipe.value?.task.parameters.map(p => p.value) ?? []
+    const selected = recipe.value
+    const defaults =
+      selected &&
+      initial?.id === selected.id &&
+      initial.revision === selected.revision &&
+      initial.provenance.version === selected.provenance.version
+        ? initial
+        : selected
+    values.value = next ? (drafts.get(next) ?? defaults?.task.parameters.map(p => p.value) ?? []) : []
     replace.value = false
     failed.value = false
   },
@@ -117,9 +154,18 @@ const preview = computed(() => {
     return null
   }
 })
-onMounted(() => {
+const request = new AbortController()
+onUnmounted(() => request.abort())
+onMounted(async () => {
   panel.value?.showModal()
   picker.value?.focus()
+  try {
+    teamPack.value = await loadTeamPrompts(request.signal)
+  } catch {
+    teamFailed.value = true
+  } finally {
+    teamLoading.value = false
+  }
 })
 function dismiss(): void {
   panel.value?.close()
@@ -127,8 +173,8 @@ function dismiss(): void {
 }
 function useTask(): void {
   try {
-    if (!preview.value) return
-    const task = tasks.choose(choice.value, values.value)
+    if (!recipe.value || !preview.value) return
+    const task = tasks.choose(recipe.value, values.value)
     panel.value?.close()
     emit('pick', task, replace.value)
   } catch {

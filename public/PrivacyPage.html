@@ -15,6 +15,7 @@
         <p>Word GPT Plus sends model requests from the task pane to the provider or local model you select.</p>
         <ul>
           <li>Settings, model profiles, recipes, installed packs, saved conversations and edit receipts use IndexedDB in this browser or Word profile. Memory-only recovery keeps new work in the open pane.</li>
+          <li>On self-hosted sites, opening Writing tasks checks the same site for a team prompt pack using your site session. The site controls who can download the pack. The check sends no document text or model key. When you send a message, the chosen instructions go to your model and can appear in saved chats and backups.</li>
           <li>New profiles keep the API key in memory by default. Choosing “Remember API key on this device” saves it in IndexedDB. Existing saved keys remain there until you clear that option and save, or remove the profile. Scripts running on the add-in origin can read saved keys.</li>
           <li>When you send a message, the provider receives your request, relevant conversation history, approved text or tool results and the API key it requires. The provider handles submitted content under its own policy. Start a new chat to leave earlier messages behind.</li>
           <li>Previews read Word locally. Send shares excerpts from the selected range. Sharing all paragraph text requires a new local preview before each request. Messages from other providers or imports stay local unless you choose to include them.</li>
@@ -32,6 +33,7 @@
         <p>Word GPT Plus 从任务窗格直接向您选择的提供商或本地模型发送请求。</p>
         <ul>
           <li>设置、模型配置、任务、已安装的任务包、对话和编辑回执保存在当前 Word 或浏览器配置的 IndexedDB 中。选择仅内存恢复后，新增内容仅保留在当前窗格中。</li>
+          <li>在自托管站点上，打开“写作任务”时会使用当前站点会话向同一站点请求团队提示词包。站点控制下载权限。检查时不会发送文档内容或模型密钥。发送消息时，所选指令会发给模型，也可能保存在对话和备份中。</li>
           <li>新配置默认只在内存中保存 API 密钥。勾选“在此设备上记住 API 密钥”后会将密钥保存到 IndexedDB。已保存的密钥会保留，直到您取消勾选并保存，或移除该配置。加载项所在站点的脚本可读取已保存的密钥。</li>
           <li>发送消息时，所选端点会收到请求、相关对话历史、已授权的文本或工具结果及所需的 API 密钥。提供商按其自身政策处理这些内容。新建对话可以避免带入之前的消息。</li>
           <li>预览只在本地读取 Word。发送时会分享所选范围内的摘录。分享全部段落文本时，每次请求前都需要先在本地预览。其他提供商的消息和导入的历史消息默认保留在本地，除非你选择一并发送。</li>

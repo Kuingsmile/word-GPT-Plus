@@ -314,6 +314,11 @@ Built-in tasks include:
 
 You can also save your own tasks and import or export versioned JSON recipe packs in **Preferences**.
 
+On a private, self-hosted site, an administrator can [publish team prompts](deployment/README.md#team-prompts)
+from **Preferences → Tasks → Export team prompts**. In **Writing tasks**, choose **Show only team prompts**
+to review and use the shared version in your chat. The site controls who can read the file. Sending a message
+shares the chosen instructions with your model.
+
 ### 5. Local Drafts & Export to Word (DOCX)
 
 - Open **+ → Local draft** to write or paste text without connecting a model, or select **Use as draft** on any model reply.

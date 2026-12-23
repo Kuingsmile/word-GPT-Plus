@@ -91,7 +91,7 @@ export interface LibraryRecipe {
   userPrompt: string
   task: RecipeTask
   provenance: {
-    origin: 'builtin' | StoredRecipe['origin'] | 'manual_pack'
+    origin: 'builtin' | StoredRecipe['origin'] | 'manual_pack' | 'team_pack'
     sourceId: string
     version: number | null
     publisher: string
@@ -202,6 +202,19 @@ export function builtinRecipes(): LibraryRecipe[] {
 export function packRecipeKey(installationId: string, recipeId: string): string {
   return `${installationId}_${recipeId}`
 }
+/** Team packs have no installation. Their picker keys cannot collide with any persisted IdSchema value. */
+export function packRecipes(pack: RecipePack, installationId: string | null): LibraryRecipe[] {
+  return pack.recipes.map(r => ({
+    ...r,
+    id: installationId === null ? `team:${pack.id}:${r.id}` : packRecipeKey(installationId, r.id),
+    provenance: {
+      origin: installationId === null ? 'team_pack' : 'manual_pack',
+      sourceId: pack.id,
+      version: pack.version,
+      publisher: pack.publisher,
+    },
+  }))
+}
 export function recipeLibrary(data: { recipes: StoredRecipe[]; recipePacks: InstalledRecipePack[] }): LibraryRecipe[] {
   return [
     ...builtinRecipes(),
@@ -215,18 +228,7 @@ export function recipeLibrary(data: { recipes: StoredRecipe[]; recipePacks: Inst
         ...(r.basedOn ? { basedOn: r.basedOn } : {}),
       },
     })),
-    ...data.recipePacks.flatMap(installation =>
-      installation.pack.recipes.map(r => ({
-        ...r,
-        id: packRecipeKey(installation.id, r.id),
-        provenance: {
-          origin: 'manual_pack' as const,
-          sourceId: installation.pack.id,
-          version: installation.pack.version,
-          publisher: installation.pack.publisher,
-        },
-      })),
-    ),
+    ...data.recipePacks.flatMap(installation => packRecipes(installation.pack, installation.id)),
   ]
 }
 export function decodeRecipePack(json: string): RecipePack {
@@ -246,6 +248,16 @@ export function pinRecipe(recipe: LibraryRecipe): LibraryRecipe {
   if (snapshot.systemPrompt.length > 16384 || snapshot.userPrompt.length > 16384) throw new Error('recipe_size')
   return snapshot
 }
+function packEntry(recipe: LibraryRecipe | StoredRecipe, id: string): PackRecipe {
+  return {
+    id,
+    revision: recipe.revision,
+    name: recipe.name.slice(0, 128),
+    systemPrompt: recipe.systemPrompt,
+    userPrompt: recipe.userPrompt,
+    task: recipe.task,
+  }
+}
 export function recipeAsPack(recipe: LibraryRecipe): RecipePack {
   return parseContract(RecipePackSchema, {
     schemaVersion: 1,
@@ -254,15 +266,18 @@ export function recipeAsPack(recipe: LibraryRecipe): RecipePack {
     version: recipe.revision,
     name: recipe.name.slice(0, 128),
     publisher: 'Personal export (unverified)',
-    recipes: [
-      {
-        id: 'task',
-        revision: recipe.revision,
-        name: recipe.name.slice(0, 128),
-        systemPrompt: recipe.systemPrompt,
-        userPrompt: recipe.userPrompt,
-        task: recipe.task,
-      },
-    ],
+    recipes: [packEntry(recipe, 'task')],
+  })
+}
+export function teamRecipePack(recipes: StoredRecipe[], publisher: string, version: number): RecipePack {
+  return parseContract(RecipePackSchema, {
+    schemaVersion: 1,
+    kind: 'recipe_pack',
+    id: 'team_prompts',
+    version,
+    name: 'Team prompts',
+    publisher,
+    // Keep the short pack IDs stable when tasks are renamed or reordered. The schema rejects collisions.
+    recipes: recipes.map(r => packEntry(r, 't_' + r.id.slice(-22).replaceAll('-', '_'))),
   })
 }

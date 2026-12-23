@@ -128,6 +128,24 @@
           ><button type="button" @click="editor = null">{{ t.cancel }}</button>
         </div>
       </fieldset>
+      <details v-if="selfHosted" class="disclosure">
+        <summary>{{ t.teamExport }}</summary>
+        <p class="fine">{{ t.teamPublish }}</p>
+        <div v-if="data.recipes.length" class="card-section">
+          <label>{{ t.teamName }}<input v-model.trim="publisher" maxlength="128" /></label>
+          <label>{{ t.version }}<input v-model.number="packVersion" type="number" min="1" max="1000000" /></label>
+          <label v-for="item in data.recipes" :key="item.id">
+            <input v-model="included" type="checkbox" :value="item.id" />{{ item.name }} · r{{ item.revision }}
+          </label>
+          <button
+            type="button"
+            :disabled="!publisher || !validVersion || !selectedTasks.length || selectedTasks.length > 24"
+            @click="exportTeam"
+          >
+            {{ t.teamDownload }}
+          </button>
+        </div>
+      </details>
       <div class="tool-section">
         <label
           >{{ t.packFile
@@ -200,6 +218,7 @@ import {
   type RecipePack,
   recipePackByteLimit,
   type StoredRecipe,
+  teamRecipePack,
 } from '@word-gpt-plus/core'
 import { computed, onUnmounted, ref, shallowRef, toRaw } from 'vue'
 
@@ -208,6 +227,7 @@ import type { WorkspaceRepository } from './data/repository.ts'
 import { downloadText } from './downloads.ts'
 import { recipeMessages } from './locales/recipes.ts'
 import { taskName } from './locales/tasks.ts'
+import { supportsTeamPrompts } from './team-prompts.ts'
 import { useUiLanguage } from './ui-language.ts'
 
 const { language, statusText, valueText } = useUiLanguage()
@@ -217,6 +237,14 @@ const data = shallowRef(props.repository.data),
   mode = ref(props.repository.mode)
 const library = shallowRef(props.repository.recipes)
 const t = computed(() => recipeMessages(language.value))
+const selfHosted = supportsTeamPrompts(location)
+const publisher = ref('')
+const packVersion = ref(1)
+const validVersion = computed(
+  () => Number.isInteger(packVersion.value) && packVersion.value >= 1 && packVersion.value <= 1000000,
+)
+const included = ref<string[]>([])
+const selectedTasks = computed(() => data.value.recipes.filter(item => included.value.includes(item.id)))
 const chosenId = ref('builtin_draft')
 const chosen = computed(() => library.value.find(r => r.id === chosenId.value))
 const editor = ref<StoredRecipe | null>(null),
@@ -291,9 +319,16 @@ function choose(asDefault: boolean): Promise<void> {
     })
   }, t.value.saved)
 }
-function download(pack: RecipePack): void {
-  downloadText(encodeRecipePack(pack), `${pack.id}-v${pack.version}.json`)
+function download(pack: RecipePack, fileName = `${pack.id}-v${pack.version}.json`): void {
+  downloadText(encodeRecipePack(pack), fileName)
   status.value = t.value.exported
+}
+function exportTeam(): void {
+  try {
+    download(teamRecipePack(selectedTasks.value, publisher.value, packVersion.value), 'team-prompts.json')
+  } catch {
+    status.value = t.value.teamExportFailed
+  }
 }
 function exportTask(): void {
   try {

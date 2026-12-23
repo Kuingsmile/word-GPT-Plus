@@ -9,6 +9,7 @@ node_modules
 .env.local
 .env.*.local
 /.local/
+team-prompts.json
 
 # Log files
 npm-debug.log*

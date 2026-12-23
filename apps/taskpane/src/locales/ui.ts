@@ -717,6 +717,7 @@ export const uiValues: Record<string, string> = {
   message: '邮件',
   web: '网页',
   manual_pack: '手动配方包',
+  team_pack: '团队任务包',
   import: '导入',
   branch: '分支',
   idle: '就绪',
