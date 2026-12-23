@@ -203,6 +203,10 @@ export class NativeEditContext {
       // Recovery must not depend on planning proxies which the read port releases on invalidation.
       const root = this.seed.root.getRange('Whole').track()
       this.owned.push(root)
+      if (this.seed.selection) {
+        this.seed.selection = this.seed.selection.getRange('Whole').track()
+        this.owned.push(this.seed.selection)
+      }
       this.guards = this.guards.map(g => {
         const range = g.range.getRange('Whole').track()
         this.owned.push(range)

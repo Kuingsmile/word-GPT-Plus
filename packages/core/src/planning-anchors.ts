@@ -77,6 +77,22 @@ export async function makeChange(
   if (!anchor) throw new PlanningFailure('proposal_stale')
   const text = anchor.reference.expectedText
   const wholeText = suggestion.start === 0 && suggestion.end === text.length && suggestion.original === text
+  let textSpan: number | undefined
+  if (anchor.contentSupport === 'text_spans') {
+    const spans = snapshot.evidence.blocks.find(b => b.id === anchor.reference.blockId)?.textSpans
+    // Some Word hosts omit the picture from Range.text. An insertion at a shared
+    // offset would have two possible sides, so never guess which one was meant.
+    const matches = spans?.flatMap(({ start, end }, i) =>
+      start <= suggestion.start && suggestion.end <= end ? [i] : [],
+    )
+    if (
+      !['replace_text', 'delete_text', 'insert_text'].includes(suggestion.operation) ||
+      matches?.length !== 1 ||
+      ('text' in suggestion && /[\r\n\t\f\uFFFC]/.test(suggestion.text))
+    )
+      throw new PlanningFailure('proposal_unsupported')
+    textSpan = matches[0]
+  }
   if (
     (anchor.local?.kind === 'cell' && suggestion.operation !== 'replace_cell') ||
     (anchor.local?.kind === 'draft' && suggestion.operation !== 'insert_content') ||
@@ -132,7 +148,7 @@ export async function makeChange(
   if (
     (suggestion.operation === 'organize'
       ? !anchor.organization
-      : suggestion.operation !== 'replace_cell' && anchor.contentSupport !== 'plain_text') ||
+      : suggestion.operation !== 'replace_cell' && anchor.contentSupport !== 'plain_text' && textSpan === undefined) ||
     snapshot.access === 'protected' ||
     snapshot.protection === 'restricted'
   )
@@ -213,6 +229,7 @@ export async function makeChange(
     anchor,
     ...(destination ? { destination } : {}),
     target,
+    ...(textSpan !== undefined ? { textSpan } : {}),
     original: suggestion.original,
     replacement:
       'text' in suggestion ? suggestion.text : suggestion.operation === 'delete_text' ? '' : suggestion.original,

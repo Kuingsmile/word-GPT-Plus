@@ -95,7 +95,7 @@ export class DocumentContextStore {
     this.owner.message = ''
     await edits.prepare(async signal => {
       const snapshot = await port.read(scope, query, signal)
-      if (!snapshot.blocks.some(b => b.text.trim())) throw new ContextFailure('context_empty')
+      if (!snapshot.blocks.some(b => b.text.trim() || b.objects.length)) throw new ContextFailure('context_empty')
       await port.assertFresh(snapshot, signal)
       if (signal.aborted || port !== this.port || scope !== this.scope) throw new ContextFailure('cancelled')
       this.snapshot = snapshot

@@ -102,6 +102,8 @@ export async function verifyObservation(observation: Observation, check: () => v
         witness,
         markup: witness.range.getOoxml(),
         membership: witness.range.compareLocationWith(observation.root),
+        selected:
+          !observation.local && observation.selection ? witness.range.compareLocationWith(observation.selection) : null,
       }
     })
     const headings = observation.guards.map(guard => {
@@ -114,10 +116,11 @@ export async function verifyObservation(observation: Observation, check: () => v
     check()
     if ((scope.mode === 'selection' && sameSelection?.value !== 'Equal') || (sameStory && sameStory.value !== 'Equal'))
       throw new ContextFailure('context_stale')
-    for (const { ordinal, witness, markup, membership } of reads) {
+    for (const { ordinal, witness, markup, membership, selected } of reads) {
       const block = observation.snapshot.blocks.find(b => b.ordinal === ordinal)!
       if (
         !inside(membership.value) ||
+        (selected && !inside(selected.value)) ||
         witness.range.text !== witness.text ||
         markup.value.length > contextLimits.markup ||
         (await contextMarkupFingerprint(markup.value)) !== witness.rich ||
@@ -150,7 +153,7 @@ export async function verifyPlanningPositions(observation: Observation, targets:
     await verifyParagraphPositions(
       observation.root.paragraphs,
       targets
-        .filter(target => target.contentSupport === 'plain_text')
+        .filter(target => target.contentSupport !== 'unsupported')
         .map(target => ({
           ordinal: target.ordinal,
           range: observation.witnesses.get(target.ordinal)!.range,

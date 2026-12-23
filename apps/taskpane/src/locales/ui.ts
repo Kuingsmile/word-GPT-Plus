@@ -356,6 +356,8 @@ export const uiMessages: Record<string, string> = {
   'Simple tables': '简单表格',
   'Rich content primitives': '富内容基础功能',
   'Inline images': '行内图片',
+  'Inline picture boundaries': '行内图片边界',
+  'Picture {0}': '图片 {0}',
   'Header and footer scopes': '页眉与页脚范围',
   'Tracking mode': '修订跟踪模式',
   'Revision processing': '修订处理',

@@ -171,7 +171,10 @@ export async function contextFingerprint(value: string): Promise<string> {
 
 /** Read-only range-package proof. Word regenerates these serialization IDs even without an edit. */
 export async function contextMarkupFingerprint(xml: string): Promise<string> {
-  const main = contextMarkupRoot(xml)
+  return contextRootFingerprint(contextMarkupRoot(xml))
+}
+
+export async function contextRootFingerprint(main: Element): Promise<string> {
   const volatile = new Set<Attr>()
   const hex = (value: string) => /^[\da-f]{8}$/i.test(value)
   for (const element of [main, ...main.getElementsByTagNameNS(wordNamespace, '*')]) {

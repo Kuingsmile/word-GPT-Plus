@@ -12,6 +12,7 @@ import { contextMarkupFingerprint } from './context-markup.ts'
 import { cellProof, queueCellProof } from './local-edit-markup.ts'
 import { nativeOrganizationState } from './organization-markup.ts'
 import { inside } from './paragraph-window.ts'
+import { inspectPictureParagraph, type PictureState, queuePictures } from './picture-paragraph.ts'
 import { inspectPlanningMarkup } from './planning-markup.ts'
 
 /** Private native witnesses, never a serialized target or a model-supplied host handle. */
@@ -35,6 +36,7 @@ export interface ParagraphState {
   style: string
   organization?: OrganizationState
   cell?: CellProof
+  pictures?: PictureState
 }
 export interface RangeGuard {
   range: Word.Range
@@ -127,6 +129,7 @@ export async function acquireNativeTargets(
       table,
       range,
       prefix,
+      inlinePictures: queuePictures(range),
       xml: range.getOoxml(),
       witnessXml: witness.getOoxml(),
       relation: witness.compareLocationWith(range),
@@ -138,13 +141,27 @@ export async function acquireNativeTargets(
   check()
   for (const t of targets) {
     const cell = t.cell ? await cellProof(t.cell, t.range.text) : undefined
-    const support = cell ? null : inspectPlanningMarkup(t.xml.value, t.range.text)
+    const pictures =
+      t.anchor.contentSupport === 'text_spans' ? inspectPictureParagraph(t.xml.value, t.range.text) : null
+    if (
+      t.anchor.contentSupport === 'text_spans' &&
+      (nativeTracking ||
+        !pictures ||
+        t.relation.value !== 'Equal' ||
+        evidence.story !== 'body' ||
+        t.change.textSpan === undefined ||
+        JSON.stringify(pictures.textSpans) !==
+          JSON.stringify(evidence.blocks.find(b => b.id === t.anchor.reference.blockId)?.textSpans))
+    )
+      throw new ExecutionFailure('unsupported')
+    const support = cell || pictures ? null : inspectPlanningMarkup(t.xml.value, t.range.text)
     const organization =
       t.change.suggestion.operation === 'organize'
         ? nativeOrganizationState(t.paragraph, t.xml.value, t.table)
         : undefined
     if (
       t.paragraph.isNullObject ||
+      t.inlinePictures.items.length !== (pictures ? pictures.textSpans.length - 1 : 0) ||
       t.paragraph.tableNestingLevel !== (t.table || cell ? 1 : 0) ||
       !t.paragraph.uniqueLocalId ||
       !inside(t.relation.value) ||
@@ -152,7 +169,7 @@ export async function acquireNativeTargets(
       (t.change.suggestion.operation === 'organize' && !organization) ||
       (organization
         ? JSON.stringify(organization) !== JSON.stringify(t.anchor.organization)
-        : !cell && support?.contentSupport !== 'plain_text') ||
+        : !cell && !pictures && support?.contentSupport !== 'plain_text') ||
       (!organization && !ProposalStyleSchema.safeParse(t.paragraph.styleBuiltIn).success) ||
       t.range.text.slice(t.prefix.text.length, t.prefix.text.length + t.anchor.reference.end) !==
         t.anchor.reference.expectedText ||
@@ -175,6 +192,7 @@ export async function acquireNativeTargets(
       style: t.paragraph.styleBuiltIn,
       ...(organization ? { organization } : {}),
       ...(cell ? { cell } : {}),
+      ...(pictures ? { pictures: { textSpans: pictures.textSpans, structure: await pictures.structure() } } : {}),
     })
     if (
       t.change.suggestion.operation === 'insert_content' &&

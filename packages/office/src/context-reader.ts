@@ -14,8 +14,9 @@ import { contextFingerprint, contextMarkupFingerprint, inspectContextMarkup } fr
 import { type Observation, trackedRanges, type Witness } from './context-witness.ts'
 import { readCompleteText } from './full-text.ts'
 import type { HeadingGuard } from './paragraph-window.ts'
+import { inspectPictureParagraph } from './picture-paragraph.ts'
 import { resolveReadScope } from './read-scope.ts'
-import { blockQueue, queueParagraphWindow } from './read-window.ts'
+import { blockQueue, queueParagraphWindow, splitPictureSelection } from './read-window.ts'
 
 const id = (prefix: string) => `${prefix}_${crypto.randomUUID().replaceAll('-', '')}`
 
@@ -82,8 +83,14 @@ export async function captureObservation(
       hasMoreChunks = page.hasMoreChunks
     }
     if (pendingBlocks.length) await sync()
+    const selectedParagraphs =
+      anchor && !localAnchor && story === 'body' && !requested.keyword
+        ? await splitPictureSelection(anchor, pendingBlocks[0]!.markup.value, sync)
+        : null
+    const reads = selectedParagraphs ?? pendingBlocks
+    if (selectedParagraphs) scanned = selectedParagraphs.length
     let blockBytes = 0
-    for (const { range, ordinal, heading, path, before, after, list, type, markup } of pendingBlocks) {
+    for (const { range, ordinal, heading, path, before, after, list, type, markup } of reads) {
       if (
         requested.mode === 'selection' &&
         requested.keyword &&
@@ -95,6 +102,13 @@ export async function captureObservation(
         continue
       }
       const inventory = inspectContextMarkup(markup.value)
+      const pictures =
+        type !== 'table' &&
+        !list &&
+        inventory.objects.includes('image') &&
+        inventory.objects.every(kind => kind === 'drawing' || kind === 'image')
+          ? inspectPictureParagraph(markup.value, range.text)
+          : null
       if (inventory.objects.length && !coverage.includes('objects_not_interpreted'))
         coverage.push('objects_not_interpreted')
       if (inventory.objects.includes('complex_table') && !coverage.includes('complex_tables_omitted'))
@@ -113,6 +127,7 @@ export async function captureObservation(
         after: after?.text.slice(0, 128) ?? '',
         list,
         ...inventory,
+        ...(pictures ? { textSpans: pictures.textSpans } : {}),
       }
       const bytes = utf8Bytes(JSON.stringify(block))
       if (blockBytes + bytes > contextLimits.blockBytes) {
@@ -124,8 +139,8 @@ export async function captureObservation(
       witnesses.set(ordinal, { range, text: range.text, rich, before, after })
     }
 
-    // A keyword miss has no block witness. Retain the selected range for position checks only.
-    const selectedRange = selection && (localAnchor || !witnesses.size) ? selection : undefined
+    // Individual paragraph witnesses cannot establish whether the selection itself moved.
+    const selectedRange = selection && (localAnchor || selectedParagraphs || !witnesses.size) ? selection : undefined
     pendingRanges = trackedRanges({ root, guards, witnesses, selection: selectedRange })
     for (const range of pendingRanges) range.track()
     await sync()

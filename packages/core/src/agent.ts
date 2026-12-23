@@ -269,7 +269,11 @@ function toolFailure(error: unknown) {
   if (code === 'context_limit' || code === 'context_empty')
     return { code, recovery: 'Use a smaller chunkSize or another window and check the search filters.' }
   if (code === 'proposal_protected' || code === 'proposal_unsupported')
-    return { code, recovery: 'Choose a supported plain paragraph or explain the limitation.' }
+    return {
+      code,
+      recovery:
+        'Choose a plain paragraph or propose separate edits within the supplied textSpans around pictures. Explain any remaining limitation.',
+    }
   if (
     code === 'proposal_invalid' ||
     code === 'proposal_conflict' ||

@@ -316,6 +316,7 @@ export function safeForAutoApply(plan: EditPlan, snapshot: PlanningSnapshot): bo
     snapshot.capabilities.plainTextEdits &&
     plan.proposal.changes.every(
       change =>
+        change.anchor.contentSupport === 'plain_text' &&
         change.preservation === 'plain_text_only' &&
         (change.suggestion.operation === 'insert_text' || change.suggestion.operation === 'replace_text') &&
         /[^\s\p{Default_Ignorable_Code_Point}\p{Cc}\p{Cf}]/u.test(change.replacement) &&

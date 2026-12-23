@@ -6,6 +6,7 @@ import { afterInsertion } from './inserted-text.ts'
 import { readLive } from './live-ranges.ts'
 import { readVerifiedRevisions } from './native-revisions.ts'
 import { type ParagraphState } from './native-targets.ts'
+import { inspectPictureParagraph } from './picture-paragraph.ts'
 import { inspectTrackedText } from './tracked-text.ts'
 
 export async function classifyText(
@@ -68,14 +69,30 @@ export async function classifyText(
         )
       )
         throw new ExecutionFailure('postcondition_failed')
+      const pictures =
+        state.pictures && edit && live.text === expected ? inspectPictureParagraph(live.xml, live.text, inserted) : null
+      if (pictures && state.pictures && edit) {
+        const index = edit.change.textSpan!
+        const delta = edit.replacement.length - edit.original.length
+        const expectedSpans = state.pictures.textSpans.map(({ start, end }, i) => ({
+          start: i > index ? start + delta : start,
+          end: i >= index ? end + delta : end,
+        }))
+        if (
+          JSON.stringify(pictures.textSpans) !== JSON.stringify(expectedSpans) ||
+          (await pictures.structure()) !== state.pictures.structure
+        )
+          throw new ExecutionFailure('postcondition_failed')
+      }
       if (
         othersMatch &&
         live.text === expected &&
         live.style === style &&
-        (trackedEdit ? !!owned : live.plain) &&
+        (trackedEdit ? !!owned : state.pictures ? !!pictures : live.plain) &&
         live.cell?.structure === state.cell?.structure
       ) {
         Object.assign(state, { text: live.text, style: live.style, rich: live.rich })
+        if (pictures && state.pictures) state.pictures.textSpans = pictures.textSpans
         if (inserted) session.insertedText.set(state, inserted)
         if (owned && trackedEdit) session.tracked.set(trackedEdit.change.id, owned)
         return {

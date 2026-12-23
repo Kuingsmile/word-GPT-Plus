@@ -223,6 +223,201 @@ const deleteText = payload => {
   })
 }
 
+function pictureEdits(changes) {
+  return tool('propose_edits', {
+    outputJson: JSON.stringify({ schemaVersion: 1, kind: 'edit_suggestions', intent: 'Edit around pictures', changes }),
+  })
+}
+
+function editAroundPictures(payload) {
+  const read = last(payload)
+  if (!read.planning) return 'No editable targets.'
+  const [target] = JSON.parse(read.planning).targets
+  const { textSpans } = JSON.parse(read.evidence.split('\n')[1])
+  if (!textSpans) return 'No picture boundaries.'
+  return pictureEdits(
+    textSpans.map(({ start, end, text }, i) => ({
+      operation: 'replace_text',
+      targetId: target.targetId,
+      sourceIds: [target.sourceId],
+      start,
+      end,
+      original: text,
+      text: 'Part ' + (i + 1),
+      rationale: 'Revise this passage',
+    })),
+  )
+}
+
+test('Agent edits whole selected paragraphs on both sides of a picture-only paragraph', async t => {
+  const page = await openWord(t)
+  await page.evaluate(() => {
+    globalThis.wordTest.setPictureSelection()
+    globalThis.wordTest.writable = true
+  })
+  const requests = await start(page, [
+    tool('read_document'),
+    payload => {
+      const read = last(payload)
+      if (!read.planning) return 'No editable targets.'
+      const { targets } = JSON.parse(read.planning)
+      return pictureEdits(
+        [
+          [0, 'First', 'Introduction'],
+          [2, 'Last', 'Conclusion'],
+        ].map(([i, original, text]) => ({
+          operation: 'replace_text',
+          targetId: targets[i].targetId,
+          sourceIds: [targets[i].sourceId],
+          start: 0,
+          end: original.length,
+          original,
+          text,
+          rationale: 'Revise wording',
+        })),
+      )
+    },
+    execute,
+    'Revised both paragraphs.',
+  ])
+  await phase(page, 'waiting_review')
+  assert.deepEqual(
+    JSON.parse(last(requests[1]).planning).targets.map(t => t.contentSupport),
+    ['plain_text', 'unsupported', 'plain_text'],
+  )
+  await page.getByTestId('apply-proposal').click()
+  await page.getByText('Revised both paragraphs.', { exact: true }).waitFor()
+  await phase(page, 'completed')
+  assert.equal(last(requests[3]).outcome, 'completed', JSON.stringify(last(requests[3])))
+  assert.equal(await page.evaluate(() => globalThis.wordTest.text), 'Introduction\r\uFFFC\rConclusion')
+})
+
+test('A document edit confines searches to each picture boundary and restores a deleted passage', async t => {
+  const page = await openWord(t)
+  const original = 'abc\uFFFCabc\uFFFCabc'
+  await page.evaluate(text => {
+    Object.assign(globalThis.wordTest, { text, writable: true })
+  }, original)
+  const requests = await start(
+    page,
+    [
+      tool('read_document'),
+      payload => {
+        const [target] = JSON.parse(last(payload).planning).targets
+        const fields = { targetId: target.targetId, sourceIds: [target.sourceId], rationale: 'Revise wording' }
+        return pictureEdits([
+          { ...fields, operation: 'delete_text', start: 0, end: 3, original: 'abc' },
+          { ...fields, operation: 'replace_text', start: 4, end: 5, original: 'b', text: 'XX' },
+          { ...fields, operation: 'insert_text', start: 7, end: 7, original: '', text: 'Y' },
+        ])
+      },
+      execute,
+      'Revised the document.',
+    ],
+    'document',
+  )
+  await phase(page, 'waiting_review')
+  await page.getByTestId('apply-proposal').click()
+  await page.getByText('Revised the document.', { exact: true }).waitFor()
+  await phase(page, 'completed')
+  assert.equal(last(requests[3]).outcome, 'completed', JSON.stringify(last(requests[3])))
+  assert.equal(await page.evaluate(() => globalThis.wordTest.text), '\uFFFCaXXc\uFFFCaYbc')
+  await button(page, 'Undo these edits if unchanged').click()
+  await page.getByTestId('execution-receipt').filter({ hasText: 'Restoration' }).waitFor()
+  await page.locator('[data-testid="execution-status"][data-outcome="completed"]').waitFor()
+  assert.equal(await page.evaluate(() => globalThis.wordTest.text), original)
+})
+
+for (const [host, marker] of [
+  ['no marker', ''],
+  ['object replacement character', '\uFFFC'],
+  ['control character', '\u0001'],
+]) {
+  test('Agent preserves inline pictures between repeated passages with ' + host, async t => {
+    const page = await openWord(t)
+    const original = '相同🌙\uFFFC相同🌙\uFFFC末尾'
+    await page.evaluate(
+      ({ original, marker }) => {
+        Object.assign(globalThis.wordTest, { text: original, writable: true, pictureMarker: marker })
+      },
+      { original, marker },
+    )
+    const requests = await start(
+      page,
+      [tool('read_document'), editAroundPictures, execute, 'Text revised.'],
+      'selection',
+      'auto',
+    )
+    await phase(page, 'waiting_review')
+    const read = last(requests[1])
+    assert.equal(JSON.parse(read.planning).targets[0].contentSupport, 'text_spans')
+    assert.equal(JSON.parse(read.evidence.split('\n')[1]).inlinePictures, 2)
+    assert.equal(await page.getByText('Text after picture 2 in this paragraph', { exact: true }).count(), 1)
+    assert.doesNotMatch(JSON.stringify(requests), /private-alt|private.png|AQIDBA|rId1|w:drawing/)
+    assert.equal(await page.evaluate(() => globalThis.wordTest.writes.length), 0)
+    assert.ok(await page.getByTestId('native-tracking').isDisabled())
+    await page.getByTestId('apply-proposal').click()
+    await page.getByText('Text revised.', { exact: true }).waitFor()
+    await phase(page, 'completed')
+    assert.equal(last(requests[3]).outcome, 'completed', JSON.stringify(last(requests[3])))
+    assert.equal(await page.evaluate(() => globalThis.wordTest.text), 'Part 1\uFFFCPart 2\uFFFCPart 3')
+    assert.deepEqual(await page.evaluate(() => globalThis.wordTest.writes.map(w => [w.start, w.end])), [
+      [10, 12],
+      [5, 9],
+      [0, 4],
+    ])
+    await button(page, 'Undo these edits if unchanged').click()
+    await page.getByTestId('execution-receipt').filter({ hasText: 'Restoration' }).waitFor()
+    await page.locator('[data-testid="execution-status"][data-outcome="completed"]').waitFor()
+    assert.equal(await page.evaluate(() => globalThis.wordTest.text), original)
+  })
+}
+
+for (const [name, setup, expected] of [
+  ['missing native pictures', { missingPictures: true }, 'failed'],
+  ['missing picture markup', { omitPictureMarkup: true }, 'failed'],
+  ['changed picture bytes', { changePicture: 'bytes' }, 'unknown'],
+  ['moved picture', { changePicture: 'position' }, 'unknown'],
+]) {
+  test('Agent stops at ' + name + ' without issuing a second edit', async t => {
+    const page = await openWord(t)
+    await page.evaluate(
+      setup => Object.assign(globalThis.wordTest, { text: 'First\uFFFCLast', writable: true, ...setup }),
+      setup,
+    )
+    const preview = setup.omitPictureMarkup
+      ? tool('insert_content', { mode: 'replace', format: 'plain', text: 'Replacement' })
+      : editAroundPictures
+    const requests = await start(page, [tool('read_document'), preview, execute, 'Stopped editing.'])
+    await phase(page, 'waiting_review')
+    await page.getByTestId('apply-proposal').click()
+    await page.getByText('Stopped editing.', { exact: true }).waitFor()
+    await phase(page, 'completed')
+    assert.equal(last(requests[3]).outcome, expected)
+    assert.equal(await page.evaluate(() => globalThis.wordTest.writes.length), expected === 'failed' ? 0 : 1)
+    assert.equal(await button(page, 'Undo these edits if unchanged').count(), 0)
+  })
+}
+
+for (const [name, text, floating] of [
+  ['picture alone', '\uFFFC', false],
+  ['floating picture', 'First\uFFFCLast', true],
+]) {
+  test('Agent reports a ' + name + ' without offering a replacement target', async t => {
+    const page = await openWord(t)
+    await page.evaluate(({ text, floating }) => Object.assign(globalThis.wordTest, { text, floating }), {
+      text,
+      floating,
+    })
+    const requests = await start(page, [tool('read_document'), 'Picture found.'])
+    await phase(page, 'completed')
+    const result = last(requests[1])
+    assert.match(result.evidence, /"image"/)
+    assert.equal(result.planningUnavailable, 'proposal_protected')
+    assert.doesNotMatch(JSON.stringify(requests), /private-alt|private.png|AQIDBA|rId1|w:drawing/)
+  })
+}
+
 for (const action of ['delete', 'invisible replacement', 'markdown', 'heading', 'cell']) {
   const reject = action === 'delete' || action === 'invisible replacement'
   test('Auto mode still reviews ' + action + ' and resumes on a single decision', async t => {

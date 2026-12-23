@@ -73,7 +73,7 @@ export const PlanningTargetSchema = z.strictObject({
     .min(0)
     .max(contextLimits.ordinals - 1),
   path: z.array(boundedText(256)).max(9),
-  contentSupport: z.enum(['plain_text', 'unsupported']),
+  contentSupport: z.enum(['plain_text', 'text_spans', 'unsupported']),
   wholeParagraph: z.boolean(),
   style: ProposalStyleSchema.nullable(),
   organization: OrganizationStateSchema.optional(),
@@ -139,6 +139,11 @@ export const SnapshotDataSchema = z.strictObject(planningSnapshotFields).refine(
         t.source.fingerprint === block.textFingerprint &&
         (t.contentSupport !== 'plain_text' ||
           (block.type !== 'table' && block.objects.length === 0 && block.list === null)) &&
+        (t.contentSupport !== 'text_spans' ||
+          (evidence.story === 'body' &&
+            t.wholeParagraph &&
+            !t.organization &&
+            block.textSpans?.some(s => s.start < s.end))) &&
         (!t.local ||
           (evidence.scope.mode === 'selection' &&
             evidence.story === 'body' &&
@@ -173,6 +178,7 @@ export const PlannedChangeSchema = z.strictObject({
   anchor: PlanningTargetSchema,
   destination: PlanningTargetSchema.optional(),
   target: TargetRefSchema,
+  textSpan: z.number().int().min(0).max(contextLimits.inlinePictures).optional(),
   original: ProposalTextSchema,
   replacement: ProposalTextSchema,
   sources: z.array(SourceReferenceSchema).min(1).max(12),

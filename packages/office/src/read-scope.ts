@@ -50,8 +50,10 @@ export async function resolveReadScope(
   let localRequest = local
   if (selection && local === 'draft') {
     selection.load('text')
+    const collapsed = selection.compareLocationWith(selection.getRange('Start'))
     await sync()
-    if (selection.text !== '') localRequest = undefined
+    // An inline picture can be a nonempty selection with no Range.text.
+    if (selection.text !== '' || collapsed.value !== 'Equal') localRequest = undefined
   }
   if (localRequest) {
     if (!selection || story !== 'body') throw new ContextFailure('context_unavailable')

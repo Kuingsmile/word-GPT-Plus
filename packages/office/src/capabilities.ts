@@ -37,6 +37,14 @@ export function documentAccess(report: OfficeReport) {
 }
 export const primitiveRegistry = [
   {
+    id: 'C31',
+    label: 'Inline picture boundaries',
+    set: 'WordApi',
+    minimum: '1.3',
+    core: false,
+    members: ['Range.inlinePictures', 'InlinePicture.getRange()'],
+  },
+  {
     id: 'C29',
     label: 'Document properties',
     set: 'WordApi',

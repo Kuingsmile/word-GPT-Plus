@@ -75,6 +75,7 @@
             <span class="badge">{{ t.operations[change.suggestion.operation] }}</span>
           </div>
           <p class="change-meta">{{ t.target }}: {{ change.anchor.source.title }}</p>
+          <p v-if="change.textSpan !== undefined" class="fine">{{ t.picturePosition(change.textSpan) }}</p>
           <template v-if="change.anchor.local?.kind === 'draft'">
             <p data-testid="proposal-placement">{{ t.placements[change.anchor.local.placement] }}</p>
             <pre v-if="change.anchor.reference.expectedText" class="diff-del" data-testid="proposal-placement-anchor">{{

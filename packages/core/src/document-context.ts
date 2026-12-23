@@ -19,6 +19,7 @@ export const contextLimits = {
   // A sealed snapshot also carries each block's source excerpt and exact edit target.
   blockBytes: limits.jsonBytes / 4,
   markup: 524_288,
+  inlinePictures: 64,
   fullParagraphs: 512,
   fullBytes: 65_536,
 } as const
@@ -65,7 +66,12 @@ export const defaultContextScope = (): ContextScope => ({
   window: 0,
   chunk: 0,
 })
-export const ContextBlockSchema = z.strictObject({
+const TextSpanSchema = z.strictObject({
+  start: z.number().int().min(0).max(contextLimits.excerpt),
+  end: z.number().int().min(0).max(contextLimits.excerpt),
+})
+export type TextSpan = z.infer<typeof TextSpanSchema>
+const BlockDataSchema = z.strictObject({
   id: IdSchema,
   ordinal: z
     .number()
@@ -80,6 +86,12 @@ export const ContextBlockSchema = z.strictObject({
     .max(contextLimits.fullParagraphs - 1)
     .optional(),
   text: boundedText(contextLimits.excerpt),
+  // Each pair of consecutive spans has one native inline picture between them.
+  textSpans: z
+    .array(TextSpanSchema)
+    .min(2)
+    .max(contextLimits.inlinePictures + 1)
+    .optional(),
   heading: z.number().int().min(0).max(9),
   path: z.array(boundedText(256)).max(9),
   textFingerprint: FingerprintSchema,
@@ -112,7 +124,33 @@ export const ContextBlockSchema = z.strictObject({
     .max(64),
   cells: z.array(z.array(boundedText(4096)).max(20)).max(40),
 })
+export const ContextBlockSchema = BlockDataSchema.refine(block => {
+  const spans = block.textSpans
+  if (!spans) return true
+  return (
+    spans.length >= 2 &&
+    (block.type === 'paragraph' || block.type === 'selection') &&
+    !block.list &&
+    block.objects.includes('image') &&
+    block.objects.every(kind => kind === 'drawing' || kind === 'image') &&
+    spans[0]!.start === 0 &&
+    spans.at(-1)!.end === block.text.length &&
+    spans.every(({ start, end }, i) => {
+      const previous = i ? spans[i - 1]!.end : 0
+      return previous <= start && start <= end && ['', '\u0001', '\uFFFC'].includes(block.text.slice(previous, start))
+    })
+  )
+})
 export type ContextBlock = z.infer<typeof ContextBlockSchema>
+
+export function excerptText(block: ContextBlock) {
+  return block.textSpans
+    ? {
+        inlinePictures: block.textSpans.length - 1,
+        textSpans: block.textSpans.map(({ start, end }) => ({ start, end, text: block.text.slice(start, end) })),
+      }
+    : { text: block.text }
+}
 function validCoverage(snapshot: {
   scope: ContextScope
   story: string
@@ -205,7 +243,11 @@ export const StructuralSnapshotSchema = z
       unique(value.blocks.map(b => b.id)) &&
       unique(value.blocks.map(b => b.ordinal)) &&
       validCoverage(value) &&
-      (value.scope.mode !== 'selection' || value.blocks.length <= 1),
+      (value.scope.mode !== 'selection' ||
+        value.blocks.length <= 1 ||
+        (value.story === 'body' &&
+          value.blocks.every(block => block.type === 'selection') &&
+          value.blocks.some(block => block.objects.includes('drawing')))),
   )
 export type StructuralSnapshot = z.infer<typeof StructuralSnapshotSchema>
 export const GroundedSourceSchema = z
@@ -321,7 +363,7 @@ export function resolveDocumentContext(
   if (read.scope.strategy === 'overview' && read.coverage.includes('bounded_window'))
     text += 'These are sampled excerpts across one outline window. Explicitly note gaps in document coverage.\n'
   for (const block of read.blocks) {
-    if (!block.text && !complete) continue
+    if (!block.text && !block.objects.length && !complete) continue
     // Whole excerpts only: never split a surrogate, rich object, table cell, or quoted source at a token boundary.
     if (sources.length >= maxSources || block.text.length > contextLimits.excerpt) {
       if (complete) throw new ContextFailure('full_text_limit')
@@ -330,7 +372,7 @@ export function resolveDocumentContext(
     }
     const label = `S${sources.length + 1}`
     const title = `${read.scope.mode} · ${block.path.join(' / ') || block.type}`.slice(0, 256)
-    const candidate = `${JSON.stringify({ source: label, title, text: block.text, list: block.list, objects: block.objects, cells: block.cells })}\n`
+    const candidate = `${JSON.stringify({ source: label, title, ...excerptText(block), list: block.list, objects: block.objects, cells: block.cells })}\n`
     const trailer = `Missing or limited context: ${missing.join(', ') || 'none within the captured window'}.\n`
     if (!fits(text + candidate + trailer)) {
       if (complete) throw new ContextFailure('full_text_limit')

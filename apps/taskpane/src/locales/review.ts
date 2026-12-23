@@ -29,7 +29,9 @@ const en = {
   acceptRevisions: 'Accept this operation’s revisions',
   rejectRevisions: 'Reject this operation’s revisions',
   support:
-    'Edit text in plain paragraphs. Paragraph and table layout changes require Track Changes to be off. Headers and footers require a single section. Protected or unsupported content blocks the edit.',
+    'Edit plain text in separate passages. Turn off Track Changes to edit text around inline pictures or change the layout. Headers and footers require a single section. Protected or unsupported content blocks the edit.',
+  picturePosition: (index: number) =>
+    index ? `Text after picture ${index} in this paragraph` : 'Text before the first picture in this paragraph',
   limits: 'What Word GPT Plus checks',
   about: 'About these edits',
   checkWord: 'What to check in Word',
@@ -213,7 +215,8 @@ const zh: typeof en = {
   acceptRevisions: '接受本次操作的修订',
   rejectRevisions: '拒绝本次操作的修订',
   support:
-    '文本编辑要求已验证的纯文本段落。文档组织仅更改列出的段落或简单表格属性，并要求关闭修订。页眉/页脚文本编辑要求验证文档只有一节。受保护或不支持的混合内容将被拒绝。',
+    '可编辑纯文本，包括行内图片前后的独立文本片段。编辑图片周围的文字或更改排版时需关闭修订。页眉和页脚要求文档只有一节。不会编辑受保护或不支持的内容。',
+  picturePosition: index => (index ? `本段第 ${index} 张图片后的文字` : '本段第一张图片前的文字'),
   limits: '读取限制和保留要求',
   about: '关于这些编辑',
   checkWord: '在 Word 中需要检查的内容',

@@ -7,11 +7,14 @@ import {
 } from '@word-gpt-plus/core'
 
 import { type NativeEditContext } from './edit-context.ts'
-import { unchanged } from './execution-state.ts'
+import { type LiveState, unchanged } from './execution-state.ts'
 import { readLive, resolvePoint, verifyPosition } from './live-ranges.ts'
 import { inside } from './paragraph-window.ts'
+import { queuePictures, textSegment } from './picture-paragraph.ts'
 import { classifyText } from './text-readback.ts'
 import { minimizeTrackedText } from './tracked-text.ts'
+
+const ready = (live: LiveState) => unchanged(live) && (live.plain || !!live.state.pictures)
 
 export async function applyText(
   session: NativeEditContext,
@@ -41,6 +44,8 @@ export async function applyText(
   }
   const end = start + original.length
   const styleChange = change.suggestion.operation === 'set_style'
+  if (state.pictures && (change.textSpan === undefined || styleChange || session.nativeTracking))
+    throw new ExecutionFailure('unsupported')
   const newStyle = ProposalStyleSchema.parse(
     styleChange
       ? inverse
@@ -54,7 +59,7 @@ export async function applyText(
   try {
     await Word.run(session.seed.root, async context => {
       const current = await readLive(session, context, guard)
-      if (current.some(s => !unchanged(s) || !s.plain)) throw new ExecutionFailure('stale_target')
+      if (!current.every(ready)) throw new ExecutionFailure('stale_target')
       await verifyPosition(session, context, guard)
       const live = current.find(s => s.state === state)!
       await session.safety(
@@ -64,8 +69,10 @@ export async function applyText(
         session.revisionEvidence(current),
       )
       if (state.text.slice(start, end) !== original) throw new ExecutionFailure('stale_target')
-      const from = await resolvePoint(session, context, live.range, state.text, start, guard)
-      const to = await resolvePoint(session, context, live.range, state.text, end, guard)
+      const segment = await textSegment(context, live, change.textSpan, () => session.check(guard))
+      if (start < segment.start || end > segment.start + segment.text.length) throw new ExecutionFailure('stale_target')
+      const from = await resolvePoint(session, context, segment.range, segment.text, start - segment.start, guard)
+      const to = await resolvePoint(session, context, segment.range, segment.text, end - segment.start, guard)
       const target = from.expandTo(to)
       if (typeof target.insertText !== 'function' || typeof target.delete !== 'function')
         throw new ExecutionFailure('unsupported')
@@ -78,7 +85,7 @@ export async function applyText(
       await dispatch()
       await session.beginTracking(context, guard)
       const recheck = await readLive(session, context, guard)
-      if (recheck.some(s => !unchanged(s) || !s.plain)) throw new ExecutionFailure('stale_target')
+      if (!recheck.every(ready)) throw new ExecutionFailure('stale_target')
       await session.safety(
         context,
         recheck.map(s => s.range),
@@ -93,9 +100,17 @@ export async function applyText(
       prefix.load('text')
       target.load('text')
       const membership = target.compareLocationWith(finalRange)
+      const inSegment = state.pictures ? target.compareLocationWith(segment.range) : null
+      const embedded = state.pictures ? queuePictures(target) : null
       await context.sync()
       session.check(guard)
-      if (prefix.text !== state.text.slice(0, start) || target.text !== original || !inside(membership.value))
+      if (
+        prefix.text !== state.text.slice(0, start) ||
+        target.text !== original ||
+        !inside(membership.value) ||
+        (inSegment && !inside(inSegment.value)) ||
+        embedded?.items.length
+      )
         throw new ExecutionFailure('stale_target')
       await session.safety(
         context,
@@ -104,7 +119,7 @@ export async function applyText(
         session.revisionEvidence(recheck),
       )
       const final = await readLive(session, context, guard)
-      if (final.some(s => !unchanged(s) || !s.plain)) throw new ExecutionFailure('stale_target')
+      if (!final.every(ready)) throw new ExecutionFailure('stale_target')
       if (!inverse) session.seed.check()
       if (!inverse) session.originals.set(change.id, { text: original, style: state.style })
       dispatched = true

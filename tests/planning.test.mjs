@@ -9,11 +9,13 @@ import { EditExecution } from '../apps/taskpane/src/edit-execution.ts'
 import { safeForAutoApply } from '../apps/taskpane/src/edit-review.ts'
 import { agentTools, toolResultCost } from '../packages/core/src/agent.ts'
 import { contextLimits, defaultContextScope } from '../packages/core/src/document-context.ts'
+import { planDraftInsertion } from '../packages/core/src/draft-insertion.ts'
 import { ExecutionReceiptSchema, GuardedEditExecutor } from '../packages/core/src/edit-execution.ts'
 import {
   approvalFor,
   EditPlanSchema,
   planEditProposal,
+  proposalEvidence,
   proposalFromModel,
   proposalLimits,
   ProposalReview,
@@ -178,6 +180,59 @@ test('Agent targets point to the exact labelled passage, keeping long text in th
   assert.ok(toolResultCost(JSON.stringify(result)).bytes <= budget)
   assert.equal(JSON.parse(live.targets(budget)).targets[0].text, paragraph)
   assert.throws(() => agentReadResult(live, 100), { code: 'context_limit' })
+})
+
+test('Picture boundaries bind the reviewed text spans and prohibit edits across a zero-width image', async () => {
+  const input = await selection('Schedule')
+  delete input.fingerprint
+  const block = input.evidence.blocks[0]
+  block.objects = ['drawing', 'image']
+  block.textSpans = [
+    { start: 0, end: 3 },
+    { start: 3, end: 8 },
+  ]
+  const target = input.targets[0]
+  await assert.rejects(sealPlanningSnapshot(input, hash), { code: 'invalid_contract' })
+  target.contentSupport = 'text_spans'
+  delete target.organization
+  const snapshot = await sealPlanningSnapshot(input, hash)
+  const { textSpans } = JSON.parse(proposalEvidence(snapshot, 4096)).targets[0]
+  assert.deepEqual(
+    textSpans.map(s => s.text),
+    ['Sch', 'edule'],
+  )
+  const first = { ...change, end: 3, original: 'Sch', text: 'Start' }
+  const last = { ...change, operation: 'delete_text', start: 3, original: 'edule' }
+  delete last.text
+  const plan = await generate(snapshot, first, last)
+  assert.deepEqual(
+    plan.proposal.changes.map(c => c.textSpan),
+    [0, 1],
+  )
+  assert.deepEqual(plan.order, ['change_1', 'change_0'])
+  assert.equal(safeForAutoApply(await generate(snapshot, first), snapshot), false)
+  for (const format of ['plain', 'markdown'])
+    await assert.rejects(planDraftInsertion('New text', 'replace', snapshot, identity, hash, signal, format), {
+      code: 'proposal_unsupported',
+    })
+  assert.deepEqual(await planEditProposal(plan.proposal, snapshot, hash), plan)
+  const insertion = { ...change, operation: 'insert_text', original: '', start: 4, end: 4 }
+  assert.equal((await generate(snapshot, insertion)).proposal.changes[0].textSpan, 1)
+  for (const unsafe of [
+    change,
+    { ...last, start: 2, original: 'hedule' },
+    { ...insertion, start: 3, end: 3 },
+    { ...last, start: 0, original: 'Schedule', operation: 'set_style', style: 'Heading1' },
+    { ...first, text: 'a\nb' },
+  ])
+    await assert.rejects(generate(snapshot, unsafe), { code: 'proposal_unsupported' })
+  await assert.rejects(planEditProposal({ ...plan.proposal, tracking: 'native' }, snapshot, hash), {
+    code: 'proposal_unsupported',
+  })
+  plan.proposal.changes[0].textSpan = 1
+  await assert.rejects(planEditProposal(plan.proposal, snapshot, hash), { code: 'proposal_stale' })
+  block.textSpans[0].end = 4
+  await assert.rejects(sealPlanningSnapshot(input, hash), { code: 'invalid_contract' })
 })
 
 test('Planning metadata leaves room for complete short paragraphs and identifies how to page through omissions', async () => {

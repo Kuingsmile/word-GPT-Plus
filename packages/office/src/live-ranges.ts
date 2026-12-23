@@ -7,6 +7,7 @@ import { cellProof, queueCellProof } from './local-edit-markup.ts'
 import { readVerifiedRevisions } from './native-revisions.ts'
 import { nativeOrganizationState } from './organization-markup.ts'
 import { inside } from './paragraph-window.ts'
+import { queuePictures } from './picture-paragraph.ts'
 import { inspectPlanningMarkup } from './planning-markup.ts'
 import { inspectTrackedText } from './tracked-text.ts'
 
@@ -37,6 +38,7 @@ export async function readLive(
       paragraph,
       table,
       range,
+      inlinePictures: queuePictures(range),
       xml: range.getOoxml(),
       reviewed: session.nativeTracking ? range.getReviewedText('Current') : null,
       cell: state.cell ? queueCellProof(paragraph, range) : undefined,
@@ -70,7 +72,12 @@ export async function readLive(
       throw new ExecutionFailure('stale_target')
   const result: LiveState[] = []
   for (const item of live) {
-    if (!inside(item.membership.value) || item.paragraph.uniqueLocalId !== item.state.id)
+    const expectedPictures = item.state.pictures ? item.state.pictures.textSpans.length - 1 : 0
+    if (
+      !inside(item.membership.value) ||
+      item.paragraph.uniqueLocalId !== item.state.id ||
+      item.inlinePictures.items.length !== expectedPictures
+    )
       throw new ExecutionFailure('stale_target')
     const cell = item.cell ? await cellProof(item.cell, item.range.text) : undefined
     if (
@@ -80,7 +87,8 @@ export async function readLive(
       throw new ExecutionFailure('stale_target')
     const pendingHere = pending?.state === item.state ? pending : undefined
     const inserted = pendingHere?.inserted ?? session.insertedText.get(item.state)
-    const support = cell ? null : inspectPlanningMarkup(item.xml.value, item.range.text, inserted)
+    const support =
+      cell || item.state.pictures ? null : inspectPlanningMarkup(item.xml.value, item.range.text, inserted)
     const organization = item.state.organization
       ? nativeOrganizationState(item.paragraph, item.xml.value, item.table)
       : undefined

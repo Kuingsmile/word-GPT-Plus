@@ -10,7 +10,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     env:
-      HUSKY: "0"
+      HUSKY: '0'
     steps:
       - name: Set build output directory
         shell: bash

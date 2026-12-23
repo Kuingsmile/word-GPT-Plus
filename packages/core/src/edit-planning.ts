@@ -110,6 +110,7 @@ export function supportsNativeTracking(snapshot: PlanningSnapshot, changes: Plan
     snapshot.capabilities.revisions &&
     active.every(
       change =>
+        change.anchor.contentSupport === 'plain_text' &&
         ['replace_text', 'insert_text', 'delete_text'].includes(change.suggestion.operation) &&
         !/[\r\n\t]/.test(change.original + change.replacement),
     ) &&

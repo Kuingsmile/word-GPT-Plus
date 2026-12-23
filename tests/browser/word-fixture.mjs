@@ -86,10 +86,56 @@ function installWordFixture(protectionType, platform, createRevisions) {
     body.type = type
   }
   const writes = []
+  // A picture occupies a native position even on hosts that omit it from Range.text.
+  const visible = value => value.replaceAll('\uFFFC', test.pictureMarker ?? '')
+  function pictures(start, end) {
+    const items = []
+    for (let i = start; i < end; i++)
+      if (test.text[i] === '\uFFFC') items.push(object({ getRange: kind => span(i, i + 1).getRange(kind) }))
+    return object({ items: test.missingPictures ? [] : items })
+  }
+  function find(needle, start, end) {
+    const items = []
+    if (needle)
+      for (
+        let index = test.text.indexOf(needle, start);
+        index !== -1 && index + needle.length <= end;
+        index = test.text.indexOf(needle, index + needle.length)
+      )
+        items.push(span(index, index + needle.length))
+    return object({ items })
+  }
+  function pictureXml(content = test.text) {
+    const runs = content.split('\uFFFC').map((text, i) => {
+      const picture = i
+        ? `<w:r><w:rPr><w:noProof/></w:rPr><w:drawing><wp:inline>
+        <wp:docPr id="${i}" descr="private-alt"/><a:graphic>
+        <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+          <pic:pic><pic:blipFill><a:blip r:embed="rId${i}"/></pic:blipFill></pic:pic>
+        </a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`
+        : ''
+      return (
+        picture +
+        (text ? '<w:r><w:t>' + text.replaceAll('\r', '</w:t></w:r></w:p><w:p><w:r><w:t>') + '</w:t></w:r>' : '')
+      )
+    })
+    const xml = `<pkg:package xmlns:pkg="http://schemas.microsoft.com/office/2006/xmlPackage"
+      xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+      xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+      xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+      xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"
+      xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+      <pkg:part pkg:name="/word/document.xml"><pkg:xmlData><w:document><w:body><w:p>${runs.join('')}</w:p></w:body></w:document></pkg:xmlData></pkg:part>
+      <pkg:part pkg:name="/word/media/private.png"><pkg:binaryData>${test.pictureData ?? 'AQIDBA=='}</pkg:binaryData></pkg:part>
+    </pkg:package>`
+    return test.floating ? xml.replaceAll('wp:inline', 'wp:anchor') : xml
+  }
   function span(start, end) {
     const target = object({
       start,
       end,
+      search: needle => find(needle, start, end),
+      inlinePictures: pictures(start, end),
       getRange(kind) {
         if (kind === 'Start') return span(start, start)
         if (kind === 'End') return span(end, end)
@@ -98,7 +144,14 @@ function installWordFixture(protectionType, platform, createRevisions) {
       expandTo(other) {
         return span(Math.min(start, other.start), Math.max(end, other.end))
       },
-      compareLocationWith: other => ({ value: other.start === start && other.end === end ? 'Equal' : 'Inside' }),
+      compareLocationWith: other => ({
+        value:
+          other.start === start && other.end === end
+            ? 'Equal'
+            : start < other.start || end > other.end
+              ? 'Outside'
+              : 'Inside',
+      }),
       select() {
         if (!test.allowTracking) throw new Error('Unexpected revision navigation')
         test.navigations++
@@ -114,7 +167,7 @@ function installWordFixture(protectionType, platform, createRevisions) {
         target.insertText('', 'Replace')
       },
     })
-    Object.defineProperty(target, 'text', { get: () => test.text.slice(start, end) })
+    Object.defineProperty(target, 'text', { get: () => visible(test.text.slice(start, end)) })
     return target
   }
   const revisions = createRevisions(test, object, span)
@@ -188,17 +241,7 @@ function installWordFixture(protectionType, platform, createRevisions) {
       if (kind === 'End') return span(test.text.length, test.text.length)
       return range
     },
-    search(needle) {
-      const items = []
-      if (needle)
-        for (
-          let index = test.text.indexOf(needle);
-          index !== -1;
-          index = test.text.indexOf(needle, index + needle.length)
-        )
-          items.push(span(index, index + needle.length))
-      return object({ items })
-    },
+    search: needle => find(needle, 0, test.text.length),
     parentContentControlOrNullObject: absent,
     getBookmarks: () => ({ value: [] }),
     getComments: () => object({ items: test.toolComments ?? (test.comments ? [{ id: 'external-comment' }] : []) }),
@@ -211,6 +254,7 @@ function installWordFixture(protectionType, platform, createRevisions) {
       const reviewed = revisions.xml()
       if (reviewed) return { value: reviewed }
       if (test.insertedXml) return { value: readRich(test.insertedXml, false) }
+      if (test.text.includes('\uFFFC') && !test.omitPictureMarkup) return { value: pictureXml() }
       if (test.volatileIds)
         return {
           value:
@@ -223,7 +267,7 @@ function installWordFixture(protectionType, platform, createRevisions) {
       return {
         value:
           '<w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:r><w:t>' +
-          test.text +
+          visible(test.text) +
           '</w:t></w:r></w:p>',
       }
     },
@@ -235,13 +279,49 @@ function installWordFixture(protectionType, platform, createRevisions) {
       test.tracked--
       return this
     },
-    compareLocationWith: () => ({ value: 'Equal' }),
+    compareLocationWith: other => ({
+      value: other.start === 0 && other.end === 0 && test.text.length ? 'ContainsStart' : 'Equal',
+    }),
     select() {
       test.navigations++
       if (test.notifyOnSelect) test.notify()
     },
   })
-  Object.defineProperty(range, 'text', { get: () => test.text })
+  Object.defineProperty(range, 'text', { get: () => visible(test.text) })
+  Object.defineProperty(range, 'inlinePictures', { get: () => pictures(0, test.text.length) })
+  test.setPictureSelection = () => {
+    test.text = 'First\r\uFFFC\rLast'
+    paragraphs.items = test.text.split('\r').map((_, i) => {
+      const content = () => test.text.split('\r')[i]
+      const start = () =>
+        test.text
+          .split('\r')
+          .slice(0, i)
+          .reduce((n, value) => n + value.length + 1, 0)
+      const end = () => start() + content().length
+      const item = object({ ...paragraph, uniqueLocalId: 'p' + i, getRange: () => part })
+      const part = object({
+        ordinal: i,
+        paragraphs: object({ getFirstOrNullObject: () => item }),
+        getRange: kind => (kind === 'Whole' ? part : span(start(), end()).getRange(kind)),
+        getOoxml: () => ({ value: pictureXml(content()) }),
+        compareLocationWith: other => ({
+          value: other === range ? 'Inside' : other === part ? 'Equal' : i < other.ordinal ? 'Before' : 'After',
+        }),
+        parentContentControlOrNullObject: absent,
+        getBookmarks: range.getBookmarks,
+        getComments: range.getComments,
+        getTrackedChanges: range.getTrackedChanges,
+        track: range.track,
+        untrack: range.untrack,
+      })
+      Object.defineProperty(part, 'text', { get: () => visible(content()) })
+      Object.defineProperty(part, 'inlinePictures', { get: () => pictures(start(), end()) })
+      return item
+    })
+    paragraphs.getFirstOrNullObject = () => paragraphs.items[0]
+    paragraphs.getLastOrNullObject = () => paragraphs.items.at(-1)
+  }
   test.setCell = () => {
     paragraph.tableNestingLevel = 1
     paragraph.parentTableCell = object({ rowIndex: 0, cellIndex: 1, body })
@@ -346,7 +426,7 @@ function installWordFixture(protectionType, platform, createRevisions) {
         }
         return this
       },
-      getParagraphByUniqueLocalId: id => (id === paragraph.uniqueLocalId ? paragraph : absent),
+      getParagraphByUniqueLocalId: id => paragraphs.items.find(item => item.uniqueLocalId === id) ?? absent,
       getSelection: () => (test.moved ? object({ compareLocationWith: () => ({ value: 'After' }) }) : range),
     }),
     async sync() {
@@ -360,6 +440,8 @@ function installWordFixture(protectionType, platform, createRevisions) {
         test.writes.push(change)
         if (change.xml) test.insertedXml = change.xml
         test.text = test.text.slice(0, change.start) + change.text + test.text.slice(change.end)
+        if (test.changePicture === 'bytes') test.pictureData = 'BQYHCA=='
+        if (test.changePicture === 'position') test.text = '\uFFFC' + test.text.replace('\uFFFC', '')
         if (test.pauseWrite === 'after') await pauseWord()
         if (test.failAfterWrite) throw new Error('Simulated sync rejection after dispatch')
       }

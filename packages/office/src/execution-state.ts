@@ -9,6 +9,7 @@ export interface LiveState {
   state: ParagraphState
   paragraph: Word.Paragraph
   range: Word.Range
+  inlinePictures: Word.InlinePictureCollection
   text: string
   rich: string
   style: string

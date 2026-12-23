@@ -56,7 +56,15 @@
         <span v-else>¶{{ block.ordinal + 1 }}</span>
         <span v-if="block.path.length && block.path.at(-1) !== block.text">{{ block.path.join(' / ') }}</span>
       </p>
-      <p class="excerpt" :class="{ 'excerpt-heading': block.heading }">{{ block.text }}</p>
+      <p class="excerpt" :class="{ 'excerpt-heading': block.heading }">
+        <template v-if="block.textSpans">
+          <template v-for="(span, i) in block.textSpans" :key="i">
+            <span v-if="i" class="badge">{{ ui('Picture {0}', i) }}</span
+            >{{ block.text.slice(span.start, span.end) }}
+          </template>
+        </template>
+        <template v-else>{{ block.text }}</template>
+      </p>
       <p v-if="block.objects.length" class="fine">{{ block.objects.map(valueText).join(' · ') }}</p>
     </article>
     <div v-if="canBrowse && scope.strategy === 'sequential'" class="button-row">

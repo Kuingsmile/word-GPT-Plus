@@ -50,6 +50,21 @@ test('Word selection preview is local, grounded answers navigate only to live so
   assert.equal(requests.length, 1)
 })
 
+test('The local preview shows each inline picture in reading order without sharing the document', async t => {
+  const page = await openWord(t)
+  await page.evaluate(() => {
+    globalThis.wordTest.text = 'Left\uFFFCMiddle\uFFFCRight'
+  })
+  const requests = await mockChat(page, [])
+  await connect(page)
+  await button(page, 'Explain the selection').click()
+  await button(page, 'Preview').click()
+  await page.locator('.excerpt').waitFor()
+  assert.match(await page.locator('.excerpt').innerText(), /Left\s*Picture 1\s*Middle\s*Picture 2\s*Right/)
+  assert.equal(requests.length, 0)
+  await audit(page)
+})
+
 test('Standard document chat fits complete Chinese excerpts to the selected model', async t => {
   const page = await openWord(t)
   const paragraph = '第一批发货时间请参考附表。'.repeat(24)

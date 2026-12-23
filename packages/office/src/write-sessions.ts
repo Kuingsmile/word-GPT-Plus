@@ -15,6 +15,11 @@ export type Enqueue = <T>(work: () => Promise<T>, signal?: AbortSignal) => Promi
 
 export function checkExecutionSupport(report: OfficeReport | null, plan: EditPlan) {
   if (!report || !documentAccess(report).features.includes('execution')) throw new ExecutionFailure('unsupported')
+  if (
+    plan.proposal.changes.some(c => c.textSpan !== undefined) &&
+    !report.apiFacts.some(f => f.id === 'C31' && f.available)
+  )
+    throw new ExecutionFailure('unsupported')
   if (plan.proposal.tracking === 'native' && !report.apiFacts.some(f => f.id === 'C12' && f.available))
     throw new ExecutionFailure('unsupported')
   if (

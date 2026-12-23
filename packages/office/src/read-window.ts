@@ -1,5 +1,12 @@
-import { type ContextBlock, contextLimits, type ContextScope, type StructuralSnapshot } from '@word-gpt-plus/core'
+import {
+  type ContextBlock,
+  ContextFailure,
+  contextLimits,
+  type ContextScope,
+  type StructuralSnapshot,
+} from '@word-gpt-plus/core'
 
+import { inspectContextMarkup } from './context-markup.ts'
 import { inside, readParagraphWindow, selectParagraphs } from './paragraph-window.ts'
 
 type Rows = Awaited<ReturnType<typeof readParagraphWindow>>['paragraphs']
@@ -64,6 +71,38 @@ export function blockQueue() {
   }
 
   return { pendingBlocks, addBlock }
+}
+
+/** Keep picture-only paragraphs in a selection as independent, read-only witnesses.
+ * Don't read a paragraph's text if any of its content lies outside the selection.
+ */
+export async function splitPictureSelection(selection: Word.Range, xml: string, sync: () => Promise<void>) {
+  if (!/[\r\n]/.test(selection.text) || xml.length > contextLimits.markup) return null
+  const { objects } = inspectContextMarkup(xml)
+  if (!objects.includes('drawing') || objects.some(kind => kind !== 'drawing' && kind !== 'image')) return null
+  const paragraphs = selection.paragraphs
+  paragraphs.load({ tableNestingLevel: true, $top: contextLimits.blocks + 1 })
+  await sync()
+  if (
+    !paragraphs.items.length ||
+    paragraphs.items.length > contextLimits.blocks ||
+    paragraphs.items.some(p => p.tableNestingLevel !== 0)
+  )
+    return null
+  const ranges = paragraphs.items.map(p => p.getRange('Content'))
+  const membership = ranges.map(range => range.compareLocationWith(selection))
+  await sync()
+  if (!membership.every(position => inside(position.value))) return null
+  const { pendingBlocks, addBlock } = blockQueue()
+  for (const [i, range] of ranges.entries())
+    addBlock(range, i, 0, [`Captured selection · ¶${i + 1}`], null, null, null, 'selection')
+  const recheck = ranges.map(range => range.compareLocationWith(selection))
+  selection.load('text')
+  await sync()
+  if (!recheck.every(position => inside(position.value))) throw new ContextFailure('context_stale')
+  const text = ranges.map(range => range.text).join('\r')
+  if (text !== selection.text && text + '\r' !== selection.text) return null
+  return pendingBlocks
 }
 
 export async function queueParagraphWindow(
