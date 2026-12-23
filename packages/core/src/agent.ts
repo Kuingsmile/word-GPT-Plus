@@ -266,6 +266,8 @@ export class BoundedAgent {
 }
 function toolFailure(error: unknown) {
   const code = error instanceof Error ? Reflect.get(error, 'code') : null
+  if (code === 'pages_unavailable')
+    return { code, recovery: 'Word cannot report physical pages here. Ask for a heading, keyword or selection.' }
   if (code === 'context_limit' || code === 'context_empty')
     return { code, recovery: 'Use a smaller chunkSize or another window and check the search filters.' }
   if (code === 'proposal_protected' || code === 'proposal_unsupported')

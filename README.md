@@ -266,8 +266,9 @@ Choose **Agent** with a tool-calling model. Supported tools start enabled, and y
 
 **Document Reading Tools**:
 
-- Read the chosen document range and search by heading or keyword across windows/chunks
-- Navigate to verified source markers in Word
+- Search by heading path, heading level or keyword. Paragraph excerpts include list labels, zero-based list levels and indents in points.
+- In **Document body** or **Section body**, filter by physical page on supported hosts. Word counts from page 1 regardless of printed numbering. Results include whole paragraphs or tables that intersect the page, so a source can span multiple pages. Long documents still use the reading windows above.
+- Select a verified source in Word or place the cursor at its start or end
 - Inspect simple table dimensions and the selected table cell
 - Read document properties (title, subject, category, keywords)
 - Read comments and resolution status in range
@@ -276,7 +277,8 @@ Choose **Agent** with a tool-calling model. Supported tools start enabled, and y
 
 - Propose targeted text edits against verified passages
 - Insert or replace plain text or formatted Markdown at the selected paragraph
-- Organize headings, built-in paragraph styles, lists, and indentation
+- Apply a heading style and insert a page break at the paragraph start in one reviewed change
+- Format consecutive whole paragraphs as a single numbered or bulleted list, change list levels and adjust left or first-line indents
 - Update the selected table cell
 - Apply verified edit previews according to your execution policy
 
@@ -292,6 +294,8 @@ Choose **Agent** with a tool-calling model. Supported tools start enabled, and y
 - *"Search for the Budget section, summarize the key figures, and propose tighter wording for the opening paragraph."*
 - *"Read the comments in this range and propose edits to address each unresolved comment."*
 - *"Organize the headings and bullet lists in the selected section."*
+- *"Find the paragraph titled Findings on page 3. Apply Heading 1 and insert a page break before it."*
+- *"Turn the selected paragraphs into one numbered list. Keep their wording."*
 
 ### 4. Writing Tasks & Recipes
 

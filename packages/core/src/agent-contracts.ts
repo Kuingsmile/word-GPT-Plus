@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 import { inputCost } from './context-budget.ts'
 import type { ContentPart } from './conversations.ts'
-import type { ContextScope } from './document-context.ts'
+import type { ContextScope, SourcePosition } from './document-context.ts'
 import type { EditPlan, PlanningHash, PlanningSnapshot, ProposalIdentity } from './edit-planning.ts'
 import type { Cancellation } from './ports.ts'
 import { FingerprintSchema, IdSchema } from './validation.ts'
@@ -27,6 +27,8 @@ export interface AgentPermissions {
 export interface AgentRead {
   scope?: ContextScope['mode']
   section?: number
+  page?: number
+  headingLevel?: number
   chunkSize?: number
   heading?: string
   keyword?: string
@@ -60,7 +62,7 @@ export type AgentToolReply =
 export type ToolData = Record<string, unknown>
 export interface AgentPort {
   read(request: AgentRead, signal: Cancellation, byteBudget: number, tokenBudget: number): Promise<ToolData>
-  navigate(label: string, signal: Cancellation): Promise<ToolData>
+  navigate(label: string, signal: Cancellation, position?: SourcePosition): Promise<ToolData>
   inspectTable(signal: Cancellation, byteBudget: number): Promise<ToolData>
   properties(signal: Cancellation): Promise<ToolData>
   comments(signal: Cancellation, byteBudget: number): Promise<ToolData>

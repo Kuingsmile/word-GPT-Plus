@@ -35,6 +35,8 @@ export interface ParagraphState {
   rich: string
   style: string
   organization?: OrganizationState
+  /** Only a verified list created by this execution can receive another approved item. */
+  createdListId?: number
   cell?: CellProof
   pictures?: PictureState
 }

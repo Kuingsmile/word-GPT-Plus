@@ -44,6 +44,18 @@ test('Missing, malformed and invented sources or unverifiable quotes fail even a
     assert.equal(verifyGroundedAnswer(text, sources), false, text)
 })
 
+test('Page claims require an immediate citation whose excerpt intersects that physical page', () => {
+  const paged = [
+    { ...sources[0], pages: [2, 3] },
+    { ...sources[1], pages: [6] },
+  ]
+  for (const text of ['On page 2 [S1].', 'Page 3 [S1] and page 6 [S2]', '见第 3 页 [S1]。', '“Page 2” [S1].'])
+    assert.ok(verifyGroundedMarkdown(text, paged), text)
+  for (const text of ['On page 1 [S1]', '见第 2 页 [S2]', 'Page 3 [S2]', 'Page 2 is here [S1]', 'pages 2–6 [S1]'])
+    assert.equal(verifyGroundedMarkdown(text, paged), false, text)
+  assert.equal(verifyGroundedMarkdown('Page 2 [S1]', sources), false)
+})
+
 test('A protected marker must be visible where the renderer can link it back to a source', () => {
   for (const text of [
     '[S1](https://example.com)',

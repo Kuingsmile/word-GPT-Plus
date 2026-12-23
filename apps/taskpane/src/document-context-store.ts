@@ -104,7 +104,14 @@ export class DocumentContextStore {
   }
   async navigate(source: EvidenceSource) {
     if (!this.port || !('target' in source)) throw new ContextFailure('context_unavailable')
-    await this.port.navigate(source, new AbortController().signal)
+    try {
+      await this.port.navigate(source, new AbortController().signal)
+    } catch (error) {
+      if (!(error instanceof ContextFailure) || error.code !== 'context_stale') throw error
+      this.owner.message = 'The source or its layout changed. Read the document again.'
+      this.clear()
+      return
+    }
     this.owner.message = 'Source range selected in Word. This did not edit the document.'
   }
   dispose() {

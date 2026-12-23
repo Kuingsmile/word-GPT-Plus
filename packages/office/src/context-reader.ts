@@ -15,8 +15,9 @@ import { type Observation, trackedRanges, type Witness } from './context-witness
 import { readCompleteText } from './full-text.ts'
 import type { HeadingGuard } from './paragraph-window.ts'
 import { inspectPictureParagraph } from './picture-paragraph.ts'
+import { readPageIndices } from './range-metadata.ts'
 import { resolveReadScope } from './read-scope.ts'
-import { blockQueue, queueParagraphWindow, splitPictureSelection } from './read-window.ts'
+import { blockQueue, queueParagraphWindow, splitParagraphSelection } from './read-window.ts'
 
 const id = (prefix: string) => `${prefix}_${crypto.randomUUID().replaceAll('-', '')}`
 
@@ -27,6 +28,7 @@ export async function captureObservation(
   epoch: number,
   check: () => void,
   release: (ranges: Word.Range[]) => void,
+  pagesAvailable: boolean,
 ): Promise<Observation> {
   const document = Office.context.document,
     url = document.url,
@@ -58,7 +60,7 @@ export async function captureObservation(
     const { addBlock, pendingBlocks } = blockQueue()
     if (anchor) {
       coverage.push('outside_selection_excluded')
-      addBlock(anchor, 0, 0, ['Captured selection'], null, null, null, 'selection')
+      addBlock(anchor, 0, 0, ['Captured selection'], null, null, 'selection')
       scanned = 1
     } else if (requested.strategy === 'complete') {
       coverage.push('paragraph_text_only', 'other_stories_excluded')
@@ -85,12 +87,28 @@ export async function captureObservation(
     if (pendingBlocks.length) await sync()
     const selectedParagraphs =
       anchor && !localAnchor && story === 'body' && !requested.keyword
-        ? await splitPictureSelection(anchor, pendingBlocks[0]!.markup.value, sync)
+        ? await splitParagraphSelection(anchor, pendingBlocks[0]!.markup.value, sync)
         : null
     const reads = selectedParagraphs ?? pendingBlocks
     if (selectedParagraphs) scanned = selectedParagraphs.length
+    const pages =
+      pagesAvailable && story === 'body'
+        ? await readPageIndices(
+            reads.map(read => read.range),
+            sync,
+            !!requested.page,
+          )
+        : []
     let blockBytes = 0
-    for (const { range, ordinal, heading, path, before, after, list, type, markup } of reads) {
+    for (const [index, { range, ordinal, heading, path, before, after, info, type, markup }] of reads.entries()) {
+      const metadata = info?.()
+      const list = metadata?.list ?? null
+      const indices = pages[index]
+      if (
+        (requested.page && !indices?.includes(requested.page)) ||
+        (type === 'paragraph' && metadata?.heading !== heading)
+      )
+        throw new ContextFailure('context_stale')
       if (
         requested.mode === 'selection' &&
         requested.keyword &&
@@ -119,13 +137,15 @@ export async function captureObservation(
         ordinal,
         type,
         text: range.text,
-        heading,
+        heading: metadata?.heading ?? heading,
         path,
         textFingerprint: await contextFingerprint(range.text),
         richFingerprint: rich,
         before: before?.text.slice(-128) ?? '',
         after: after?.text.slice(0, 128) ?? '',
         list,
+        ...(metadata ? { leftIndent: metadata.leftIndent, firstLineIndent: metadata.firstLineIndent } : {}),
+        ...(indices ? { pages: indices } : {}),
         ...inventory,
         ...(pictures ? { textSpans: pictures.textSpans } : {}),
       }

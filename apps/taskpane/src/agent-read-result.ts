@@ -13,6 +13,7 @@ import type { LiveDocument } from './document-pipeline.ts'
 function pagination({ scope, hasMore, hasMoreChunks }: StructuralSnapshot) {
   if (scope.mode === 'selection') return { hasMore: false }
   return {
+    ...(scope.page ? { page: scope.page } : {}),
     window: scope.window + 1,
     chunk: scope.chunk + 1,
     chunkSize: scope.chunkSize ?? contextLimits.blocks,

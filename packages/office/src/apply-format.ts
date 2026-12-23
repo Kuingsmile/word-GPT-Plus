@@ -28,6 +28,16 @@ export async function organize(
   const state = session.states.get(change.target.blockId)
   if (!state?.organization) throw new ExecutionFailure('unsupported')
   const newList = format.kind === 'paragraph' && !!format.list && !state.organization.list
+  const previous = change.anchor.reference.previousBlockId
+  const preceding = newList && previous ? session.states.get(previous) : undefined
+  const previousList = preceding?.organization?.list
+  const joinId =
+    format.kind === 'paragraph' &&
+    previousList &&
+    previousList.type === format.list?.type &&
+    previousList.level === format.list.level
+      ? preceding?.createdListId
+      : undefined
   let dispatched = false,
     syncFailed = false,
     before = '',
@@ -50,6 +60,14 @@ export async function organize(
         const live = current.find(s => s.state === state)!
         if (!live.organization || JSON.stringify(live.organization) !== JSON.stringify(state.organization))
           throw new ExecutionFailure('stale_target')
+        if (joinId !== undefined) {
+          const previousParagraph = live.paragraph.getPreviousOrNullObject()
+          previousParagraph.load('uniqueLocalId')
+          await context.sync()
+          session.check(guard)
+          if (previousParagraph.isNullObject || previousParagraph.uniqueLocalId !== preceding?.id)
+            throw new ExecutionFailure('stale_target')
+        }
         if (format.kind === 'paragraph' && format.style?.kind === 'custom') {
           const style = context.document.getStyles().getByNameOrNullObject(format.style.name)
           style.load('isNullObject,type')
@@ -76,17 +94,18 @@ export async function organize(
         const paragraph = final.paragraph
         if (format.style?.kind === 'builtin') paragraph.styleBuiltIn = format.style.name
         if (format.style?.kind === 'custom') paragraph.style = format.style.name
-        if (format.leftIndent !== undefined) paragraph.leftIndent = format.leftIndent
-        if (format.firstLineIndent !== undefined) paragraph.firstLineIndent = format.firstLineIndent
         if (format.list) {
-          if (!state.organization!.list) {
+          if (joinId !== undefined) paragraph.attachToList(joinId, format.list.level)
+          else if (newList) {
             if (format.list.type === 'existing') throw new ExecutionFailure('unsupported')
             const list = paragraph.startNewList()
             if (format.list.type === 'bullet') list.setLevelBullet(format.list.level, 'Solid')
             else list.setLevelNumbering(format.list.level, 'Arabic')
-          }
-          paragraph.listItem.level = format.list.level
+            if (format.list.level) paragraph.listItem.level = format.list.level
+          } else paragraph.listItem.level = format.list.level
         }
+        if (format.leftIndent !== undefined) paragraph.leftIndent = format.leftIndent
+        if (format.firstLineIndent !== undefined) paragraph.firstLineIndent = format.firstLineIndent
         if (format.pageBreak && !state.organization!.pageBreak)
           final.range.getRange('Start').insertBreak('Page', 'Before')
       }
@@ -114,13 +133,16 @@ export async function organize(
       const final = await readLive(session, context)
       if (final.some(s => s.rich !== current.find(c => c.state === s.state)!.rich))
         throw new ExecutionFailure('postcondition_failed')
+      const listId = newList && live.organization?.list ? live.paragraph.listOrNullObject.id : undefined
       if (
         current.every(s => s.state === state || unchanged(s)) &&
-        live.text === expectedText &&
+        (live.text === expectedText || live.text === state.text) &&
         live.organization &&
         organizationUnchanged(live.organization, format) &&
+        (!newList || (Number.isInteger(listId) && (joinId === undefined || listId === joinId))) &&
         (await organizationPreserved(originalXml, live.xml, format, newList))
       ) {
+        if (listId !== undefined) state.createdListId = listId
         Object.assign(state, { text: live.text, style: live.style, rich: live.rich, organization: live.organization })
         return {
           status: 'applied',

@@ -45,6 +45,9 @@
           </summary>
           <p>{{ source.source.excerpt }}</p>
           <p class="fine">
+            <template v-if="'pages' in source && source.pages">
+              {{ ui(source.pages.length === 1 ? 'Page {0}' : 'Pages {0}', source.pages.join(', ')) }} ·
+            </template>
             {{ valueText(source.source.origin) }} ·
             <time :datetime="source.source.retrievedAt">{{ dateTime(source.source.retrievedAt) }}</time>
           </p>

@@ -27,7 +27,7 @@ export async function readLive(
     if (state.organization) {
       paragraph.load('style,leftIndent,firstLineIndent')
       paragraph.listItemOrNullObject.load('level')
-      paragraph.listOrNullObject.load('levelTypes')
+      paragraph.listOrNullObject.load('id,levelTypes')
     }
     const table = state.organization?.kind === 'table' ? paragraph.parentTable : undefined
     table?.load('styleBuiltIn')
@@ -92,6 +92,13 @@ export async function readLive(
     const organization = item.state.organization
       ? nativeOrganizationState(item.paragraph, item.xml.value, item.table)
       : undefined
+    if (
+      item.state.createdListId !== undefined &&
+      (item.paragraph.listOrNullObject.isNullObject ||
+        item.paragraph.listOrNullObject.id !== item.state.createdListId ||
+        JSON.stringify(organization?.list) !== JSON.stringify(item.state.organization?.list))
+    )
+      throw new ExecutionFailure('stale_target')
     const owned =
       pendingHere?.tracked ?? [...session.tracked.values()].find(revisions => revisions.state === item.state)
     let text = item.reviewed?.value ?? item.range.text

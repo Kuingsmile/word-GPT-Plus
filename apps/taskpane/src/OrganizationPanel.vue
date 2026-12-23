@@ -52,6 +52,7 @@
             </option>
           </select></label
         >
+        <p v-if="details" class="fine">{{ details }}</p>
         <div v-if="moveDestinations.length" class="tool-section">
           <label>
             {{ t.moveAfter }}
@@ -248,6 +249,7 @@ import { type PlanningSnapshot, proposalLimits, type Settings, styleRecipes } fr
 import { computed, ref } from 'vue'
 
 import type { ConversationController } from './conversation-controller.ts'
+import { rangeDetails } from './locales/range.ts'
 import { uiText, uiValue } from './locales/ui.ts'
 
 const props = defineProps<{
@@ -275,7 +277,7 @@ const t = computed(() =>
         title: '文档组织与样式',
         read: '读取当前范围和大纲',
         local: '仅在本地读取所选上下文范围；默认读取正文窗口。预览仅涵盖列出的段落和表格。未读取的区域不会被更改。',
-        pages: '使用节和段落定位。此功能不提供实际分页数据或绝对页码。',
+        pages: '支持分页的 Word 会显示从 1 开始的实际页序。重新排版后，页序可能改变。',
         target: '精确目标',
         style: '内置样式',
         custom: '自定义或本地化样式名称',
@@ -311,7 +313,8 @@ const t = computed(() =>
         read: 'Read current scope and outline',
         local:
           'Read locally in the chosen context scope; default to a body window. Preview covers only the listed paragraphs and tables. Unread regions are unchanged.',
-        pages: 'Navigate by section and paragraph. Actual pagination and absolute page numbers are unavailable here.',
+        pages:
+          'When Word provides page information, pages count from the start of the document. The layout can change after edits.',
         target: 'Exact target',
         style: 'Built-in style',
         custom: 'Custom or localized style name',
@@ -344,6 +347,10 @@ const t = computed(() =>
       },
 )
 const selected = computed(() => props.snapshot?.targets.find(v => v.reference.id === target.value))
+const details = computed(() => {
+  const block = props.snapshot?.evidence.blocks.find(b => b.id === selected.value?.reference.blockId)
+  return block ? rangeDetails(props.language, block) : ''
+})
 const moveDestinations = computed(() => {
   const source = selected.value
   const snapshot = props.snapshot

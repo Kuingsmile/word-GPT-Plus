@@ -1,18 +1,20 @@
 import { z } from 'zod'
 
 import { toolResult } from '../agent-contracts.ts'
-import { contextLimits, ContextScopeSchema } from '../document-context.ts'
+import { contextLimits, ContextScopeSchema, SourcePositionSchema } from '../document-context.ts'
 import { defineTool } from '../tool-registry.ts'
 
 export const readDocument = defineTool({
   name: 'read_document',
   risk: 'read',
   description:
-    'Read the chosen range. Document body may narrow to section or selection. Filter by heading or keyword. One-based section, window and chunk. Repeat filters for nextChunk, then reset chunk for nextWindow. Use smaller chunkSize for long paragraphs.',
+    'Read the chosen range. Document body may narrow to section or selection. Filter by heading path, headingLevel (only headings at that level, 1–9), keyword or physical page (document or section on supported Word hosts). Returns whole matching paragraphs with zero-based list levels and indents in points. Page, section, window and chunk start at 1. Repeat filters for nextChunk, then reset chunk for nextWindow. Use smaller chunkSize for long paragraphs.',
   inputSchema: z
     .strictObject({
       scope: ContextScopeSchema.shape.mode.optional(),
       section: z.number().int().min(1).max(128).optional(),
+      page: ContextScopeSchema.shape.page,
+      headingLevel: ContextScopeSchema.shape.headingLevel,
       heading: z.string().trim().min(1).max(256).optional(),
       keyword: z.string().trim().min(1).max(256).optional(),
       window: z.number().int().min(1).max(contextLimits.windows).optional(),
@@ -28,10 +30,11 @@ export const navigateSource = defineTool({
   name: 'navigate_source',
   risk: 'read',
   requires: ['read_document'],
-  description: 'Select a source label from the latest read in Word.',
-  inputSchema: z.strictObject({ label: z.string().regex(/^S[1-9][0-9]?$/) }),
-  async execute({ label }, { port, signal }) {
-    return toolResult(await port.navigate(label, signal))
+  description:
+    'Select a source from the latest read (default) or place the cursor at its start or end. Read again before editing.',
+  inputSchema: z.strictObject({ label: z.string().regex(/^S[1-9][0-9]?$/), position: SourcePositionSchema.optional() }),
+  async execute({ label, position }, { port, signal }) {
+    return toolResult(await port.navigate(label, signal, position))
   },
 })
 export const inspectTable = defineTool({

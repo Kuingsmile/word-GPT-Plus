@@ -9,6 +9,7 @@ import {
 import { contextMarkupFingerprint } from './context-markup.ts'
 import { readCompleteText } from './full-text.ts'
 import { type HeadingGuard, inside, verifyParagraphPositions } from './paragraph-window.ts'
+import { queuePageIndices, queueParagraphInfo } from './range-metadata.ts'
 import { readStoryBody, separateStory } from './story.ts'
 
 export interface Witness {
@@ -94,12 +95,15 @@ export async function verifyObservation(observation: Observation, check: () => v
     }
     const sameStory = story?.getRange('Content').compareLocationWith(observation.root)
     const reads = witnesses.map(([ordinal, witness]) => {
+      const block = observation.snapshot.blocks.find(b => b.ordinal === ordinal)!
       witness.range.load('text')
       witness.before?.load('text')
       witness.after?.load('text')
       return {
-        ordinal,
+        block,
         witness,
+        info: queueParagraphInfo(witness.range, block.type),
+        pages: block.pages ? queuePageIndices(witness.range) : undefined,
         markup: witness.range.getOoxml(),
         membership: witness.range.compareLocationWith(observation.root),
         selected:
@@ -116,9 +120,14 @@ export async function verifyObservation(observation: Observation, check: () => v
     check()
     if ((scope.mode === 'selection' && sameSelection?.value !== 'Equal') || (sameStory && sameStory.value !== 'Equal'))
       throw new ContextFailure('context_stale')
-    for (const { ordinal, witness, markup, membership, selected } of reads) {
-      const block = observation.snapshot.blocks.find(b => b.ordinal === ordinal)!
+    for (const { block, witness, markup, membership, selected, info, pages } of reads) {
+      const metadata = info?.()
       if (
+        JSON.stringify(pages?.()) !== JSON.stringify(block.pages) ||
+        metadata?.leftIndent !== block.leftIndent ||
+        metadata?.firstLineIndent !== block.firstLineIndent ||
+        (metadata && metadata.heading !== block.heading) ||
+        JSON.stringify(metadata?.list ?? null) !== JSON.stringify(block.list) ||
         !inside(membership.value) ||
         (selected && !inside(selected.value)) ||
         witness.range.text !== witness.text ||
@@ -153,7 +162,7 @@ export async function verifyPlanningPositions(observation: Observation, targets:
     await verifyParagraphPositions(
       observation.root.paragraphs,
       targets
-        .filter(target => target.contentSupport !== 'unsupported')
+        .filter(target => target.contentSupport !== 'unsupported' || target.organization?.kind === 'paragraph')
         .map(target => ({
           ordinal: target.ordinal,
           range: observation.witnesses.get(target.ordinal)!.range,
@@ -178,6 +187,7 @@ export function sourceWitness(observation: Observation | null, source: GroundedS
     JSON.stringify(source.target.binding) !== JSON.stringify(observation.snapshot.binding) ||
     JSON.stringify(source.source.binding) !== JSON.stringify(observation.snapshot.binding) ||
     source.source.version !== observation.snapshot.version ||
+    JSON.stringify(source.pages) !== JSON.stringify(block.pages) ||
     source.target.blockFingerprint !== block.richFingerprint ||
     source.target.contentFingerprint !== block.textFingerprint ||
     source.target.expectedText !== block.text ||

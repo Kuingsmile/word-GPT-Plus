@@ -56,6 +56,9 @@
         <span v-else>¶{{ block.ordinal + 1 }}</span>
         <span v-if="block.path.length && block.path.at(-1) !== block.text">{{ block.path.join(' / ') }}</span>
       </p>
+      <p v-if="block.pages || block.list || block.leftIndent || block.firstLineIndent" class="fine">
+        {{ rangeDetails(language, block) }}
+      </p>
       <p class="excerpt" :class="{ 'excerpt-heading': block.heading }">
         <template v-if="block.textSpans">
           <template v-for="(span, i) in block.textSpans" :key="i">
@@ -83,11 +86,12 @@ import { contextLimits, type StructuralSnapshot } from '@word-gpt-plus/core'
 import { onMounted, ref } from 'vue'
 
 import AppIcon from './AppIcon.vue'
+import { rangeDetails } from './locales/range.ts'
 import { useUiLanguage } from './ui-language.ts'
 
 const props = defineProps<{ snapshot: StructuralSnapshot; busy: boolean; ordinal: number | undefined }>()
 const emit = defineEmits<{ read: [group: number, ordinal?: number] }>()
-const { ui, valueText } = useUiLanguage()
+const { language, ui, valueText } = useUiLanguage()
 // Each preview is keyed by its immutable, live snapshot.
 const { scope, scanned, hasMore } = props.snapshot
 const complete = scope.strategy === 'complete'

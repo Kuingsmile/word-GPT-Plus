@@ -8,6 +8,7 @@ import {
 
 import { inspectContextMarkup } from './context-markup.ts'
 import { inside, readParagraphWindow, selectParagraphs } from './paragraph-window.ts'
+import { queueParagraphInfo, readPageIndices } from './range-metadata.ts'
 
 type Rows = Awaited<ReturnType<typeof readParagraphWindow>>['paragraphs']
 
@@ -17,13 +18,22 @@ export async function matchingParagraphs(rows: Rows, scope: ContextScope, query:
   const keyword = scope.keyword?.toLowerCase()
   const size = scope.chunkSize ?? contextLimits.blocks
   const end = (scope.chunk + 1) * size
-  if (!heading && !keyword)
+  if (!heading && !scope.headingLevel && !keyword && !scope.page)
     return {
       selected: selectParagraphs(rows, query, scope.chunk, scope.strategy, size),
       hasMoreChunks: scope.strategy === 'sequential' && end < rows.length,
     }
   let indices = rows.map((_, i) => i)
   if (heading) indices = indices.filter(i => rows[i]!.path.some(title => title.toLowerCase().includes(heading)))
+  if (scope.headingLevel) indices = indices.filter(i => rows[i]!.heading === scope.headingLevel)
+  if (scope.page) {
+    const pages = await readPageIndices(
+      indices.map(i => rows[i]!.paragraph.getRange('Content')),
+      sync,
+      true,
+    )
+    indices = indices.filter((_, i) => pages[i]!.includes(scope.page!))
+  }
   if (keyword) {
     const matches: number[] = []
     for (let offset = 0; offset < indices.length; offset += 32) {
@@ -49,7 +59,7 @@ export function blockQueue() {
     path: string[]
     before: Word.Range | null
     after: Word.Range | null
-    list: ContextBlock['list']
+    info: ReturnType<typeof queueParagraphInfo>
     type: ContextBlock['type']
     markup: OfficeExtension.ClientResult<string>
   }[] = []
@@ -60,26 +70,35 @@ export function blockQueue() {
     path: string[],
     before: Word.Range | null,
     after: Word.Range | null,
-    list: ContextBlock['list'],
     type: ContextBlock['type'],
   ) => {
     range.load('text')
     before?.load('text')
     after?.load('text')
     const markup = range.getOoxml()
-    pendingBlocks.push({ range, ordinal, heading, path, before, after, list, type, markup })
+    pendingBlocks.push({
+      range,
+      ordinal,
+      heading,
+      path,
+      before,
+      after,
+      type,
+      markup,
+      info: queueParagraphInfo(range, type),
+    })
   }
 
   return { pendingBlocks, addBlock }
 }
 
-/** Keep picture-only paragraphs in a selection as independent, read-only witnesses.
+/** Keep whole selected paragraphs separate for formatting. Picture-only paragraphs stay read-only.
  * Don't read a paragraph's text if any of its content lies outside the selection.
  */
-export async function splitPictureSelection(selection: Word.Range, xml: string, sync: () => Promise<void>) {
+export async function splitParagraphSelection(selection: Word.Range, xml: string, sync: () => Promise<void>) {
   if (!/[\r\n]/.test(selection.text) || xml.length > contextLimits.markup) return null
   const { objects } = inspectContextMarkup(xml)
-  if (!objects.includes('drawing') || objects.some(kind => kind !== 'drawing' && kind !== 'image')) return null
+  if (objects.some(kind => kind !== 'drawing' && kind !== 'image')) return null
   const paragraphs = selection.paragraphs
   paragraphs.load({ tableNestingLevel: true, $top: contextLimits.blocks + 1 })
   await sync()
@@ -95,7 +114,7 @@ export async function splitPictureSelection(selection: Word.Range, xml: string, 
   if (!membership.every(position => inside(position.value))) return null
   const { pendingBlocks, addBlock } = blockQueue()
   for (const [i, range] of ranges.entries())
-    addBlock(range, i, 0, [`Captured selection · ¶${i + 1}`], null, null, null, 'selection')
+    addBlock(range, i, 0, [`Captured selection · ¶${i + 1}`], null, null, 'selection')
   const recheck = ranges.map(range => range.compareLocationWith(selection))
   selection.load('text')
   await sync()
@@ -121,12 +140,7 @@ export async function queueParagraphWindow(
   if (hasMore || requested.window) coverage.push('outline_truncated')
   const { selected, hasMoreChunks } = await matchingParagraphs(paragraphs, requested, query, sync)
   if (paragraphs.length > selected.length) coverage.push('bounded_window')
-  // Batch list metadata for all chosen paragraphs. Never load body.text or all paragraph texts.
-  for (const index of selected) {
-    paragraphs[index]!.paragraph.listItemOrNullObject.load('level,listString')
-    paragraphs[index]!.paragraph.listOrNullObject.load('levelTypes')
-    paragraphs[index]!.paragraph.load('tableNestingLevel')
-  }
+  for (const index of selected) paragraphs[index]!.paragraph.load('tableNestingLevel')
   await sync()
   const tables: Word.Range[] = []
   const reads = selected.map(index => {
@@ -146,9 +160,6 @@ export async function queueParagraphWindow(
       continue
     }
     if (comparisons.some(result => result.value === 'Equal')) continue
-    const p = item.paragraph
-    const list = p.listItemOrNullObject
-    const listType = p.listOrNullObject.isNullObject ? '' : p.listOrNullObject.levelTypes[list.level]
     addBlock(
       range,
       item.ordinal,
@@ -156,13 +167,6 @@ export async function queueParagraphWindow(
       item.path,
       index ? paragraphs[index - 1]!.paragraph.getRange('Content') : null,
       index + 1 < paragraphs.length ? paragraphs[index + 1]!.paragraph.getRange('Content') : null,
-      list.isNullObject
-        ? null
-        : {
-            level: list.level,
-            label: list.listString.slice(0, 256),
-            type: listType === 'Number' ? 'number' : listType === 'Bullet' ? 'bullet' : 'unknown',
-          },
       table ? 'table' : 'paragraph',
     )
   }

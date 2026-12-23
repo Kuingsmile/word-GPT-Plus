@@ -401,6 +401,13 @@ test('All built-ins have portable schemas and capability-aware prerequisites', (
   )
   const byName = new Map(tools.map(t => [t.name, t.inputSchema]))
   assert.ok(byName.get('read_document').properties.scope.enum.includes('document'))
+  assert.equal(byName.get('read_document').properties.page.type, 'integer')
+  assert.deepEqual(byName.get('navigate_source').properties.position.enum, ['select', 'start', 'end'])
+  assert.equal(byName.get('organize').properties.pageBreak.type, 'boolean')
+  for (const args of [{ page: 0 }, { page: 1.5 }, { headingLevel: 10 }])
+    assert.throws(() => agentTools.parse(agentTools.get('read_document'), JSON.stringify(args)), {
+      code: 'agent_invalid_call',
+    })
   assert.deepEqual(byName.get('insert_content').properties.format.enum, ['plain', 'markdown'])
   assert.deepEqual(byName.get('replace_cell').required, ['targetId', 'original', 'text'])
   assert.equal(byName.get('organize').properties.targetIds.items.type, 'string')

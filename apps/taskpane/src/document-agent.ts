@@ -5,6 +5,7 @@ import {
   type AgentRead,
   type AgentToolReply,
   type Cancellation,
+  ContextFailure,
   type ContextScope,
   type EditPlan,
   type GroundedSource,
@@ -30,9 +31,20 @@ export function requestedScope(chosen: ContextScope, request: AgentRead): Contex
     throw new AgentFailure('permission_denied')
   if (request.section && (mode !== 'section' || (chosen.mode !== 'document' && request.section !== chosen.section + 1)))
     throw new AgentFailure('permission_denied')
-  if (mode === 'selection' && (request.heading || request.window || request.chunk || request.chunkSize))
+  if (request.page && !['document', 'section'].includes(mode)) throw new PlanningFailure('proposal_unsupported')
+  if (
+    mode === 'selection' &&
+    (request.heading || request.headingLevel || request.window || request.chunk || request.chunkSize)
+  )
     throw new PlanningFailure('proposal_unsupported')
-  const resetPage = mode !== chosen.mode || request.window || request.chunkSize || request.heading || request.keyword
+  const resetPage =
+    mode !== chosen.mode ||
+    request.window ||
+    request.chunkSize ||
+    request.heading ||
+    request.headingLevel ||
+    request.page ||
+    request.keyword
   return {
     ...chosen,
     mode,
@@ -40,6 +52,8 @@ export function requestedScope(chosen: ContextScope, request: AgentRead): Contex
     section: request.section ? request.section - 1 : chosen.section,
     window: request.window ? request.window - 1 : mode === chosen.mode ? chosen.window : 0,
     chunk: request.chunk ? request.chunk - 1 : resetPage ? 0 : chosen.chunk,
+    ...(request.page ? { page: request.page } : {}),
+    ...(request.headingLevel ? { headingLevel: request.headingLevel } : {}),
     ...(request.heading ? { heading: request.heading } : {}),
     ...(request.keyword ? { keyword: request.keyword } : {}),
     ...(request.chunkSize ? { chunkSize: request.chunkSize } : {}),
@@ -89,6 +103,7 @@ export function documentAgent(options: DocumentAgentOptions) {
       const { host, scope: chosen } = word()
       const scope = requestedScope(chosen, request)
       if (!host.supportedScopes.includes(scope.mode)) throw new PlanningFailure('proposal_unsupported')
+      if (scope.page && !host.features?.includes('pages')) throw new ContextFailure('pages_unavailable')
       const acquired = await acquireDocument({
         port: host,
         scope,
@@ -106,17 +121,17 @@ export function documentAgent(options: DocumentAgentOptions) {
       sources = read.sources
       return read.result
     },
-    async navigate(label, signal) {
+    async navigate(label, signal, position = 'select') {
       const source = sources.find(s => s.label === label)
       if (!source) throw new PlanningFailure('proposal_stale')
       navigating = true
       try {
-        await word().host.navigate(source, signal)
+        await word().host.navigate(source, signal, position)
       } finally {
         navigating = false
         reset()
       }
-      return { status: 'selected', label, requiresFreshRead: true }
+      return { status: position === 'select' ? 'selected' : 'cursor_placed', position, label, requiresFreshRead: true }
     },
     async inspectTable(signal) {
       reset()

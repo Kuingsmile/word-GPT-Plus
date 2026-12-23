@@ -39,6 +39,8 @@ export function createDiagnosticDriver(platform: HostPlatform): DiagnosticDriver
           RequestContext: context,
           Body: body,
           Range: hostDocument.getSelection(),
+          Page: Word.Page?.prototype,
+          PageCollection: Word.PageCollection?.prototype,
           InlinePicture: Word.InlinePicture?.prototype,
           Paragraph: body.paragraphs.getFirstOrNullObject(),
           List: Word.List?.prototype,

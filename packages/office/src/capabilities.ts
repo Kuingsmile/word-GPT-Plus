@@ -20,6 +20,7 @@ export function documentAccess(report: OfficeReport) {
     supportedScopes.length > 0 &&
     (report.nativeCapabilities.plainTextEdits || report.nativeCapabilities.formatting)
   const features: WordFeature[] = []
+  if (available('C32') && (report.platform === 'windows' || report.platform === 'mac')) features.push('pages')
   if (available('C29')) features.push('properties')
   if (available('C30')) features.push('comments')
   if (available('C28')) features.push('cell')
@@ -36,6 +37,14 @@ export function documentAccess(report: OfficeReport) {
   return { supportedScopes, planningAvailable, features }
 }
 export const primitiveRegistry = [
+  {
+    id: 'C32',
+    label: 'Physical page numbers',
+    set: 'WordApiDesktop',
+    minimum: '1.2',
+    core: false,
+    members: ['Range.pages', 'PageCollection.load()', 'PageCollection.items', 'Page.index'],
+  },
   {
     id: 'C31',
     label: 'Inline picture boundaries',
@@ -81,6 +90,7 @@ export const primitiveRegistry = [
       'Paragraph.firstLineIndent',
       'Paragraph.getPreviousOrNullObject()',
       'ListItem.level',
+      'List.id',
       'Style.type',
       'Table.styleBuiltIn',
       'Document.getStyles()',
@@ -114,6 +124,8 @@ export const primitiveRegistry = [
       'Body.getRange()',
       'Body.parentBodyOrNullObject',
       'Paragraph.outlineLevel',
+      'Paragraph.leftIndent',
+      'Paragraph.firstLineIndent',
       'Paragraph.getNextOrNullObject()',
       'Paragraph.listItemOrNullObject',
       'Paragraph.listOrNullObject',

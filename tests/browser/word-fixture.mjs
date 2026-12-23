@@ -62,6 +62,10 @@ function installWordFixture(protectionType, platform, createRevisions) {
       },
     )
   const absent = object({ isNullObject: true })
+  const pageCollection = ordinal =>
+    object({
+      items: (test.pages?.[ordinal] ?? [1]).map(index => ({ index })),
+    })
   const paragraph = object({
     uniqueLocalId: 'paragraph-one',
     style: 'Normal',
@@ -155,6 +159,11 @@ function installWordFixture(protectionType, platform, createRevisions) {
       select() {
         if (!test.allowTracking) throw new Error('Unexpected revision navigation')
         test.navigations++
+      },
+      insertBreak(type, where) {
+        if (!test.writable || type !== 'Page' || where !== 'Before' || start !== end || start !== 0)
+          throw new Error('Unexpected break')
+        writes.push({ start, end, text: '\f' })
       },
       insertText(text, mode) {
         if (!test.writable || !['Start', 'Replace'].includes(mode)) {
@@ -255,6 +264,16 @@ function installWordFixture(protectionType, platform, createRevisions) {
       if (reviewed) return { value: reviewed }
       if (test.insertedXml) return { value: readRich(test.insertedXml, false) }
       if (test.text.includes('\uFFFC') && !test.omitPictureMarkup) return { value: pictureXml() }
+      if (test.text.startsWith('\f'))
+        return {
+          value:
+            '<w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+            '<w:pPr><w:pStyle w:val="' +
+            paragraph.styleBuiltIn +
+            '"/></w:pPr><w:r><w:br w:type="page"/></w:r><w:r><w:t>' +
+            test.text.slice(1) +
+            '</w:t></w:r></w:p>',
+        }
       if (test.volatileIds)
         return {
           value:
@@ -282,15 +301,21 @@ function installWordFixture(protectionType, platform, createRevisions) {
     compareLocationWith: other => ({
       value: other.start === 0 && other.end === 0 && test.text.length ? 'ContainsStart' : 'Equal',
     }),
-    select() {
+    select(mode) {
       test.navigations++
+      test.navigationMode = mode
+      if (mode === 'Start' || mode === 'End') test.moved = true
       if (test.notifyOnSelect) test.notify()
     },
   })
   Object.defineProperty(range, 'text', { get: () => visible(test.text) })
+  Object.defineProperty(range, 'pages', { get: () => pageCollection(0) })
   Object.defineProperty(range, 'inlinePictures', { get: () => pictures(0, test.text.length) })
-  test.setPictureSelection = () => {
-    test.text = 'First\r\uFFFC\rLast'
+  test.setPictureSelection = () => test.setParagraphs('First\r\uFFFC\rLast')
+  test.setParagraphs = text => {
+    test.text = text
+    const lists = new Map()
+    test.listCalls = []
     paragraphs.items = test.text.split('\r').map((_, i) => {
       const content = () => test.text.split('\r')[i]
       const start = () =>
@@ -300,11 +325,56 @@ function installWordFixture(protectionType, platform, createRevisions) {
           .reduce((n, value) => n + value.length + 1, 0)
       const end = () => start() + content().length
       const item = object({ ...paragraph, uniqueLocalId: 'p' + i, getRange: () => part })
+      item.getPreviousOrNullObject = () => paragraphs.items[i - 1] ?? absent
+      item.getNextOrNullObject = () => paragraphs.items[i + 1] ?? absent
+      function attach(id, level) {
+        const list = lists.get(id)
+        if (!test.writable || !list || !item.listOrNullObject.isNullObject) throw new Error('Unexpected list')
+        test.listCalls.push([i, id, level])
+        item.listOrNullObject = list
+        item.listItemOrNullObject = object({ level, listString: String(++list.size) + '.' })
+        return list
+      }
+      item.startNewList = () => {
+        const id = 10 + i
+        const list = object({
+          id,
+          size: 0,
+          levelTypes: [],
+          setLevelNumbering: level => {
+            list.levelTypes[level] = 'Number'
+          },
+          setLevelBullet: level => {
+            list.levelTypes[level] = 'Bullet'
+          },
+        })
+        lists.set(id, list)
+        return attach(id, 0)
+      }
+      item.attachToList = attach
+      Object.defineProperty(item, 'listItem', { get: () => item.listItemOrNullObject })
       const part = object({
         ordinal: i,
         paragraphs: object({ getFirstOrNullObject: () => item }),
         getRange: kind => (kind === 'Whole' ? part : span(start(), end()).getRange(kind)),
-        getOoxml: () => ({ value: pictureXml(content()) }),
+        getOoxml: () => {
+          if (text.includes('\uFFFC')) return { value: pictureXml(content()) }
+          const numbering = item.listItemOrNullObject.isNullObject
+            ? ''
+            : '<w:pPr><w:numPr><w:ilvl w:val="' +
+              item.listItem.level +
+              '"/><w:numId w:val="' +
+              item.listOrNullObject.id +
+              '"/></w:numPr></w:pPr>'
+          return {
+            value:
+              '<w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+              numbering +
+              '<w:r><w:t>' +
+              content() +
+              '</w:t></w:r></w:p>',
+          }
+        },
         compareLocationWith: other => ({
           value: other === range ? 'Inside' : other === part ? 'Equal' : i < other.ordinal ? 'Before' : 'After',
         }),
@@ -316,6 +386,7 @@ function installWordFixture(protectionType, platform, createRevisions) {
         untrack: range.untrack,
       })
       Object.defineProperty(part, 'text', { get: () => visible(content()) })
+      Object.defineProperty(part, 'pages', { get: () => pageCollection(i) })
       Object.defineProperty(part, 'inlinePictures', { get: () => pictures(start(), end()) })
       return item
     })
@@ -341,11 +412,19 @@ function installWordFixture(protectionType, platform, createRevisions) {
     paragraph.parentTable = object({ getRange: () => tableRange })
   }
   test.style = () => paragraph.styleBuiltIn
+  test.setListItem = (level, label) => {
+    paragraph.leftIndent = 36 * (level + 1)
+    paragraph.firstLineIndent = -18
+    paragraph.listItemOrNullObject = object({ level, listString: label })
+    paragraph.listOrNullObject = object({ id: 42, levelTypes: Array(9).fill('Number') })
+  }
   test.setOutline = (count, overrides = {}) => {
     const all = Array.from({ length: count }, (_, index) => {
       const text = overrides[index] ?? (index % 48 === 0 ? 'Section ' + (index / 48 + 1) : 'Paragraph ' + (index + 1))
       const paragraph = object({
         text,
+        leftIndent: 0,
+        firstLineIndent: 0,
         outlineLevel: index % 48 === 0 ? 1 : 10,
         tableNestingLevel: 0,
         listItemOrNullObject: absent,
@@ -371,8 +450,9 @@ function installWordFixture(protectionType, platform, createRevisions) {
             },
           })
         },
-        select() {
+        select(mode) {
           test.navigations++
+          test.navigationMode = mode
           test.selectedParagraphs = [index, index]
         },
         paragraphs: object({ getFirstOrNullObject: () => paragraph }),
@@ -392,6 +472,7 @@ function installWordFixture(protectionType, platform, createRevisions) {
           return this
         },
       })
+      Object.defineProperty(part, 'pages', { get: () => pageCollection(index) })
       return paragraph
     })
     paragraphs.load = options => {

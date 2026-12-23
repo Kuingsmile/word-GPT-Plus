@@ -65,6 +65,31 @@ test('The local preview shows each inline picture in reading order without shari
   await audit(page)
 })
 
+test('Word page citations and list formatting appear in the local preview and stay tied to live pagination', async t => {
+  const page = await openWord(t)
+  await page.evaluate(() => {
+    globalThis.wordTest.pages = { 0: [4] }
+    globalThis.wordTest.setListItem(1, '2.')
+  })
+  const requests = await mockChat(page, ['On page 4 [S1].'])
+  await connect(page)
+  await button(page, 'Explain the selection').click()
+  await button(page, 'Preview').click()
+  const preview = page.getByRole('region', { name: 'Local preview', exact: true })
+  await preview.waitFor()
+  assert.match(await preview.innerText(), /Page 4 · 2\. · Numbered list · Level 1 · Left 72 pt · First line -18 pt/)
+  assert.equal(requests.length, 0)
+  await button(page, 'Send message').click()
+  await assertWord(page, '.inline-source')
+  await button(page, '[S1]').click()
+  await page.evaluate(() => {
+    globalThis.wordTest.pages = { 0: [5] }
+  })
+  await button(page, 'Go to S1 in Word').click()
+  await page.getByText('The source or its layout changed. Read the document again.').waitFor()
+  assert.equal(await page.evaluate(() => globalThis.wordTest.navigations), 0)
+})
+
 test('Standard document chat fits complete Chinese excerpts to the selected model', async t => {
   const page = await openWord(t)
   const paragraph = '第一批发货时间请参考附表。'.repeat(24)

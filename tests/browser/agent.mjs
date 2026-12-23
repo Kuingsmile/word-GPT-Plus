@@ -99,6 +99,118 @@ test('Agent searches a heading and a keyword in a document window, paging within
   assert.equal(await page.evaluate(() => globalThis.wordTest.writes.length), 0)
 })
 
+test('Page and heading filters find a spanning heading and navigate to its actual boundaries', async t => {
+  const page = await openWord(t)
+  await page.evaluate(() => {
+    globalThis.wordTest.setOutline(50)
+    globalThis.wordTest.pages = { 48: [2, 3], 49: [3] }
+  })
+  const requests = await start(
+    page,
+    [
+      tool('read_document', { page: 3, headingLevel: 1 }),
+      tool('navigate_source', { label: 'S1', position: 'start' }),
+      async () => {
+        assert.equal(await page.evaluate(() => globalThis.wordTest.navigationMode), 'Start')
+        return tool('read_document', { page: 2 }, 'again')
+      },
+      tool('navigate_source', { label: 'S1', position: 'end' }, 'end'),
+      'Moved to the heading.',
+    ],
+    'document',
+  )
+  await phase(page, 'completed')
+  const first = last(requests[1])
+  assert.equal(first.blocks, 1)
+  assert.match(first.evidence, /Section 2/)
+  assert.match(first.evidence, /"pages":\[2,3\]/)
+  assert.doesNotMatch(first.evidence, /Section 1|Paragraph 50/)
+  assert.equal(last(requests[2]).requiresFreshRead, true)
+  assert.deepEqual(
+    await page.evaluate(() => [globalThis.wordTest.navigationMode, globalThis.wordTest.selectedParagraphs]),
+    ['End', [48, 48]],
+  )
+})
+
+test('Collapsing a selection retires its edit targets without cancelling the agent', async t => {
+  const page = await openWord(t)
+  const requests = await start(page, [
+    tool('read_document'),
+    tool('navigate_source', { label: 'S1', position: 'start' }),
+    async () => {
+      // Word can deliver the selection event after the navigation batch has already finished.
+      await page.evaluate(() => globalThis.wordTest.notify())
+      return tool('navigate_source', { label: 'S1', position: 'end' }, 'stale')
+    },
+    'Moved to the start.',
+  ])
+  await phase(page, 'completed')
+  assert.equal(last(requests[2]).status, 'cursor_placed')
+  assert.equal(last(requests[3]).code, 'proposal_stale')
+  assert.equal(await page.evaluate(() => globalThis.wordTest.navigations), 1)
+})
+
+test('Unavailable pagination never silently reads an unfiltered document', async t => {
+  const page = await openWord(t, 'NoProtection', 'OfficeOnline')
+  const requests = await start(page, [tool('read_document', { page: 3 }), 'Pages unavailable.'], 'document')
+  await phase(page, 'completed')
+  assert.equal(last(requests[1]).code, 'pages_unavailable')
+  assert.equal(await page.evaluate(() => globalThis.wordTest.reads), 0)
+})
+
+test('List labels, zero-based levels and indents are visible even on a read-only selection', async t => {
+  const page = await openWord(t, 'AllowOnlyReading')
+  await page.evaluate(() => globalThis.wordTest.setListItem(2, 'iii.'))
+  const requests = await start(page, [tool('read_document'), 'Found a nested list.'])
+  await phase(page, 'completed')
+  const evidence = last(requests[1]).evidence
+  assert.match(evidence, /"list":\{"level":2,"label":"iii\.","type":"number"\}/)
+  assert.match(evidence, /"leftIndent":108,"firstLineIndent":-18/)
+})
+
+for (const [kind, selected, calls] of [
+  [
+    'number',
+    [0, 1, 2],
+    [
+      [0, 10, 0],
+      [1, 10, 0],
+      [2, 10, 0],
+    ],
+  ],
+  [
+    'bullet',
+    [0, 2],
+    [
+      [0, 10, 0],
+      [2, 12, 0],
+    ],
+  ],
+])
+  test('Reviewed ' + kind + ' list joins only adjacent approved paragraphs', async t => {
+    const page = await openWord(t)
+    await page.evaluate(() => {
+      globalThis.wordTest.writable = true
+      globalThis.wordTest.setParagraphs('One\rTwo\rThree')
+    })
+    const requests = await start(page, [
+      tool('read_document'),
+      payload => {
+        const { targets } = JSON.parse(last(payload).planning)
+        return tool('organize', { targetIds: selected.map(i => targets[i].targetId), list: kind })
+      },
+      execute,
+      'List created.',
+    ])
+    await phase(page, 'waiting_review')
+    assert.deepEqual(await page.evaluate(() => globalThis.wordTest.listCalls), [])
+    await page.getByTestId('apply-proposal').click()
+    await page.getByText('List created.', { exact: true }).waitFor()
+    await phase(page, 'completed')
+    assert.equal(last(requests[3]).outcome, 'completed', JSON.stringify(last(requests[3])))
+    assert.deepEqual(await page.evaluate(() => globalThis.wordTest.listCalls), calls)
+  })
+
 test('Chinese paragraphs leave room for the Agent continuation on a small model', async t => {
   const page = await openWord(t)
   await page.evaluate(() => {
@@ -418,7 +530,7 @@ for (const [name, text, floating] of [
   })
 }
 
-for (const action of ['delete', 'invisible replacement', 'markdown', 'heading', 'cell']) {
+for (const action of ['delete', 'invisible replacement', 'markdown', 'heading', 'page break', 'cell']) {
   const reject = action === 'delete' || action === 'invisible replacement'
   test('Auto mode still reviews ' + action + ' and resumes on a single decision', async t => {
     const page = await openWord(t)
@@ -439,6 +551,12 @@ for (const action of ['delete', 'invisible replacement', 'markdown', 'heading', 
         }),
       heading: payload =>
         tool('organize', { targetIds: [JSON.parse(last(payload).planning).targets[0].targetId], style: 'Heading2' }),
+      'page break': payload =>
+        tool('organize', {
+          targetIds: [JSON.parse(last(payload).planning).targets[0].targetId],
+          style: 'Heading1',
+          pageBreak: true,
+        }),
       cell: payload =>
         tool('replace_cell', {
           targetId: last(payload).targetId,
@@ -469,6 +587,11 @@ for (const action of ['delete', 'invisible replacement', 'markdown', 'heading', 
       await phase(page, 'waiting_review')
       assert.equal(requests.length, 3)
     }
+    if (action === 'page break')
+      await page
+        .getByTestId('organization-properties')
+        .getByText('Insert a page break at the start of this paragraph.', { exact: true })
+        .waitFor()
     await screenshot(page, 'agent-' + action + '-review')
     if (reject) await button(page, 'Reject proposal').click()
     else await page.getByTestId('apply-proposal').click()
@@ -484,6 +607,10 @@ for (const action of ['delete', 'invisible replacement', 'markdown', 'heading', 
       assert.equal(response.outcome, 'completed', JSON.stringify(response))
       assert.equal(response.code, 'ok')
       if (action === 'heading') assert.equal(await page.evaluate(() => globalThis.wordTest.style()), 'Heading2')
+      if (action === 'page break') {
+        assert.equal(await page.evaluate(() => globalThis.wordTest.style()), 'Heading1')
+        assert.equal(await page.evaluate(() => globalThis.wordTest.text), '\fShip on Monday.')
+      }
       if (action === 'cell') assert.equal(await page.evaluate(() => globalThis.wordTest.text), 'Ship on Wednesday.')
       if (action === 'markdown')
         assert.match(await page.evaluate(() => globalThis.wordTest.insertedXml), /Updated schedule/)

@@ -27,7 +27,7 @@ export const insertContent = defineTool({
   requires: ['read_document'],
   capability: 'insertion',
   description:
-    'Plan plain or Markdown content at the selected paragraph. new_line adds paragraphs after it. No HTML or remote images.',
+    'Plan new content at the selected whole plain paragraph. For a new Word list use markdown with one "- item" or "1. item" per line and new_line to insert after the paragraph or replace to replace it. No HTML or remote images.',
   inputSchema: z.strictObject({
     text: z.string().min(1).max(proposalLimits.text),
     format: z.enum(['plain', 'markdown']),
@@ -46,7 +46,7 @@ export const organize = defineTool({
   risk: 'write_preview',
   requires: ['read_document'],
   description:
-    'Plan a built-in paragraph or heading style, indentation or list on whole paragraph target IDs. List levels start at 0.',
+    'Plan formatting on whole body paragraph target IDs. Use style Heading1 and pageBreak true together to start a heading on a new page, without moving the cursor. Indents are in points. Use bullet or number for adjacent plain paragraphs, existing to change list level (0–8).',
   inputSchema: z
     .strictObject({
       targetIds: z.array(IdSchema).min(1).max(proposalLimits.changes),
@@ -54,15 +54,23 @@ export const organize = defineTool({
       list: z.enum(['bullet', 'number', 'existing']).optional(),
       level: z.number().int().min(0).max(8).optional(),
       leftIndent: z.number().min(0).max(720).optional(),
+      firstLineIndent: z.number().min(-720).max(720).optional(),
+      pageBreak: z.literal(true).optional(),
     })
-    .refine(a => (!!a.style || !!a.list || a.leftIndent !== undefined) && (a.level === undefined || !!a.list)),
-  async execute({ targetIds, style, list, level, leftIndent }, { port, signal }) {
+    .refine(
+      a =>
+        (!!a.style || !!a.list || a.leftIndent !== undefined || a.firstLineIndent !== undefined || a.pageBreak) &&
+        (a.level === undefined || !!a.list),
+    ),
+  async execute({ targetIds, style, list, level, leftIndent, firstLineIndent, pageBreak }, { port, signal }) {
     const snapshot = await port.plan(signal)
     const format = {
       kind: 'paragraph',
       ...(style ? { style: { kind: 'builtin', name: style } } : {}),
       ...(list ? { list: { type: list, level: level ?? 0 } } : {}),
       ...(leftIndent !== undefined ? { leftIndent } : {}),
+      ...(firstLineIndent !== undefined ? { firstLineIndent } : {}),
+      ...(pageBreak ? { pageBreak } : {}),
     }
     const plan = await planOrganization(snapshot, { targetIds, format }, port.identity(), port.hash, signal)
     return toolResult(await port.preview(plan, snapshot, signal))

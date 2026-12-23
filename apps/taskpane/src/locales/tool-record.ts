@@ -8,6 +8,8 @@ type Language = Settings['language']
 const fields: Record<string, [string, string]> = {
   scope: ['Scope', '范围'],
   heading: ['Heading', '标题'],
+  headingLevel: ['Heading level', '标题级别'],
+  page: ['Page', '页序'],
   keyword: ['Keyword', '关键词'],
   section: ['Section', '节'],
   window: ['Window', '窗口'],
@@ -24,6 +26,8 @@ const fields: Record<string, [string, string]> = {
   list: ['List', '列表'],
   level: ['Level', '级别'],
   leftIndent: ['Indent', '缩进'],
+  firstLineIndent: ['First line indent', '首行缩进'],
+  position: ['Position', '位置'],
   label: ['Source', '来源'],
   mode: ['Placement', '插入位置'],
   format: ['Format', '格式'],
@@ -52,7 +56,17 @@ const units: Record<string, [string, string]> = {
   characters: ['character', '个字符'],
   textCharacters: ['character', '个字符'],
 }
-const codes = new Set(['scope', 'status', 'outcome', 'code', 'planningUnavailable', 'mode', 'format', 'list'])
+const codes = new Set([
+  'scope',
+  'status',
+  'outcome',
+  'code',
+  'planningUnavailable',
+  'mode',
+  'format',
+  'list',
+  'position',
+])
 
 function fieldText(language: Language, key: string, value: unknown) {
   if (typeof value === 'string') {
@@ -84,6 +98,10 @@ export function describeTool(language: Language, json: string): string {
     )
       continue
     if ((key === 'count' && 'comments' in data) || (key === 'code' && value === 'ok')) continue
+    if (key === 'pageBreak' && value === true) {
+      descriptions.push(labels.pageBreakAtStart)
+      continue
+    }
     if (key === 'hasMore') {
       if (value && !('nextWindow' in data || 'nextChunk' in data))
         descriptions.push(zh ? '还有更多内容' : 'More available')

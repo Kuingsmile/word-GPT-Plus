@@ -136,8 +136,11 @@ export function nativeOrganizationState(
   if (proof.kind === 'table' && !['TableGrid', 'PlainTable1', 'PlainTable2'].includes(String(style.name)))
     return undefined
   const list = paragraph.listItemOrNullObject
-  const levelType = list.isNullObject ? null : paragraph.listOrNullObject.levelTypes[list.level]
-  if (levelType && !['Bullet', 'Number'].includes(levelType)) return undefined
+  const levelType =
+    list.isNullObject || paragraph.listOrNullObject.isNullObject
+      ? undefined
+      : paragraph.listOrNullObject.levelTypes[list.level]
+  if (!list.isNullObject && levelType !== 'Bullet' && levelType !== 'Number') return undefined
   return {
     kind: proof.kind,
     style,

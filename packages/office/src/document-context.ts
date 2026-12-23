@@ -12,6 +12,7 @@ import {
   type LocalPlanningRequest,
   type PlanningSnapshot,
   type ProposalReadPort,
+  type SourcePosition,
   type StructuralSnapshot,
   type StructuralWordPort,
   type WordFeature,
@@ -173,6 +174,8 @@ export class ProductionStructuralWordPort implements StructuralWordPort, Proposa
     const requested = { ...scope }
     if (
       !this.supportedScopes.includes(requested.mode) ||
+      (requested.page !== undefined &&
+        (!this.features.includes('pages') || !['document', 'section'].includes(requested.mode))) ||
       (local && requested.mode !== 'selection') ||
       (local === 'cell' && !this.report?.apiFacts.some(f => f.id === 'C28' && f.available))
     )
@@ -190,6 +193,7 @@ export class ProductionStructuralWordPort implements StructuralWordPort, Proposa
         epoch,
         () => this.check(signal, epoch),
         ranges => this.releaseRanges(ranges),
+        this.features.includes('pages'),
       )
       try {
         this.check(signal, epoch)
@@ -259,14 +263,27 @@ export class ProductionStructuralWordPort implements StructuralWordPort, Proposa
 
     await this.select(observation, heading.range, signal)
   }
-  private async select(observation: Observation, range: Word.Range, signal: Cancellation) {
+  private async select(
+    observation: Observation,
+    range: Word.Range,
+    signal: Cancellation,
+    position: SourcePosition = 'select',
+  ) {
     await this.enqueue(async () => {
       checkObservation(observation, () => this.check(signal, observation.epoch))
       await Word.run(range, async context => {
         this.check(signal, observation.epoch)
-        range.select('Select')
+        range.select(position === 'start' ? 'Start' : position === 'end' ? 'End' : 'Select')
         await context.sync()
       })
+      // Retire the old selection while navigation is still active. Word can deliver
+      // its selection event later, after the agent has already resumed.
+      if (
+        this.observation === observation &&
+        observation.snapshot.scope.mode === 'selection' &&
+        (position !== 'select' || observation.selection)
+      )
+        this.invalidate('selection')
     }, signal as AbortSignal)
   }
   async readForProposal(
@@ -306,12 +323,12 @@ export class ProductionStructuralWordPort implements StructuralWordPort, Proposa
       signal as AbortSignal,
     )
   }
-  async navigate(reference: GroundedSource, signal: Cancellation) {
+  async navigate(reference: GroundedSource, signal: Cancellation, position?: SourcePosition) {
     const observation = this.observation
     if (!observation) throw new ContextFailure('context_stale')
     const range = sourceWitness(observation, reference)
     await this.assertFresh(observation.snapshot, signal)
-    await this.select(observation, range, signal)
+    await this.select(observation, range, signal, position)
   }
   /** Native proxies are captured only from this exact live proposal acquisition, then independently reread. */
   async withExecution<T>(

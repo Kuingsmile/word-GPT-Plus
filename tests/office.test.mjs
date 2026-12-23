@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { contextLimits } from '../packages/core/src/document-context.ts'
 import { ProductionOfficeAdapter } from '../packages/office/src/adapter.ts'
 import { OfficeBootstrap, selectBootstrapMode } from '../packages/office/src/bootstrap.ts'
-import { createOfficeReport, primitiveRegistry } from '../packages/office/src/capabilities.ts'
+import { createOfficeReport, documentAccess, primitiveRegistry } from '../packages/office/src/capabilities.ts'
 import { afterInsertion } from '../packages/office/src/inserted-text.ts'
 import { lazyDocument } from '../packages/office/src/lazy-document.ts'
 import { captureRangeGuards, matchNativeParagraphs } from '../packages/office/src/native-targets.ts'
@@ -13,6 +13,7 @@ import {
   selectParagraphs,
   verifyParagraphPositions,
 } from '../packages/office/src/paragraph-window.ts'
+import { readPageIndices } from '../packages/office/src/range-metadata.ts'
 import { matchingParagraphs } from '../packages/office/src/read-window.ts'
 import { readStoryBody } from '../packages/office/src/story.ts'
 import { minimizeTrackedText } from '../packages/office/src/tracked-text.ts'
@@ -298,6 +299,54 @@ test('Heading paths narrow keyword reads, and one-based tool chunks page across 
     (await matchingParagraphs(rows, { ...scope, heading: undefined, strategy: 'sequential' }, '', sync)).hasMoreChunks,
     true,
   )
+})
+
+test('Physical pagination is optional and requires both the desktop set and the live page members', async () => {
+  const members = Object.fromEntries(primitiveRegistry.flatMap(group => group.members.map(name => [name, true])))
+  const access = supports =>
+    documentAccess(createOfficeReport('windows', supports, members, 'read_only', 'NoProtection'))
+  assert.equal(access(() => true).features.includes('pages'), true)
+  const legacy = access((set, version) => set === 'WordApi' && Number(version) <= 1.3)
+  assert.equal(legacy.features.includes('pages'), false)
+  assert.ok(legacy.supportedScopes.includes('document'))
+  members['Range.pages'] = false
+  assert.equal(access(() => true).features.includes('pages'), false)
+  const badPage = { pages: { load: () => ({ items: [{ index: 0 }] }) } }
+  const sync = async () => {}
+  assert.deepEqual(await readPageIndices([badPage], sync, false), [undefined])
+  await assert.rejects(readPageIndices([badPage], sync, true), { code: 'pages_unavailable' })
+  await assert.rejects(
+    readPageIndices(
+      [badPage],
+      async () => {
+        throw new Error('View cannot paginate')
+      },
+      true,
+    ),
+    { code: 'pages_unavailable' },
+  )
+})
+
+test('A physical page narrows keyword reads before chunking without changing paragraph positions', async () => {
+  const loaded = []
+  const rows = [[1], [1, 2], [2], [2, 3], [3]].map((pages, ordinal) => ({
+    paragraph: {
+      getRange: () => ({
+        pages: {
+          load: options => {
+            assert.deepEqual(options, { index: true, $top: contextLimits.pagesPerBlock + 1 })
+            return { items: pages.map(index => ({ index })) }
+          },
+        },
+      }),
+      load: () => loaded.push(ordinal),
+      text: 'Match',
+    },
+  }))
+  const scope = { chunk: 1, chunkSize: 1, page: 2, keyword: 'Match' }
+  const result = await matchingParagraphs(rows, scope, '', async () => {})
+  assert.deepEqual(loaded, [1, 2, 3])
+  assert.deepEqual(result, { selected: [2], hasMoreChunks: true })
 })
 
 function nativeTargets() {

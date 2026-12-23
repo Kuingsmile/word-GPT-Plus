@@ -498,14 +498,30 @@ test('Organization and insertion tools use the same pre-write planner and leave 
   }
   for (const [name, args, operation] of [
     ['organize', { targetIds: ['target'], style: 'Heading4', leftIndent: 12 }, 'organize'],
+    ['organize', { targetIds: ['target'], pageBreak: true }, 'organize'],
+    ['organize', { targetIds: ['target'], style: 'Heading1', pageBreak: true }, 'organize'],
+    ['organize', { targetIds: ['target'], firstLineIndent: -18 }, 'organize'],
     ['organize', { targetIds: ['target'], list: 'number', level: 1 }, 'organize'],
     ['insert_content', { format: 'markdown', text: '# Section\n\n**New** text', mode: 'new_line' }, 'insert_content'],
+    ['insert_content', { format: 'markdown', text: '1. One\n2. Two', mode: 'new_line' }, 'insert_content'],
     ['insert_content', { format: 'plain', text: ' (revised)', mode: 'append' }, 'insert_text'],
   ]) {
     const tool = agentTools.get(name)
     const reply = await tool.execute(agentTools.parse(tool, JSON.stringify(args)), { port, signal })
     assert.equal(reply.result.status, 'proposed')
     assert.equal(preview.proposal.changes[0].suggestion.operation, operation)
+    if (args.pageBreak) assert.equal(preview.proposal.changes[0].suggestion.format.pageBreak, true)
+    if (args.firstLineIndent) assert.equal(preview.proposal.changes[0].suggestion.format.firstLineIndent, -18)
+    if (args.text === '1. One\n2. Two') {
+      const { blocks } = preview.proposal.changes[0].richContent
+      assert.deepEqual(
+        blocks.map(block => [block.list.id, block.list.ordered]),
+        [
+          [1, true],
+          [1, true],
+        ],
+      )
+    }
     assert.equal(safeForAutoApply(preview, snapshot), operation === 'insert_text')
     assert.deepEqual(EditPlanSchema.parse(preview), preview)
     assert.deepEqual(await planEditProposal(preview.proposal, snapshot, hash), preview)
@@ -532,6 +548,10 @@ test('Long Unicode insertions split formatting runs without splitting a surrogat
 
 test('Read requests may narrow to a section but cannot read a different story or an unselected section', () => {
   const body = { ...defaultContextScope(), mode: 'document', window: 2 }
+  assert.equal(requestedScope(body, { page: 5, headingLevel: 1 }).page, 5)
+  assert.equal(requestedScope(body, { section: 2, page: 5 }).section, 1)
+  assert.throws(() => requestedScope(defaultContextScope(), { page: 1 }), { code: 'proposal_unsupported' })
+  assert.throws(() => requestedScope({ ...body, mode: 'header' }, { page: 1 }), { code: 'proposal_unsupported' })
   assert.equal(requestedScope(body, { section: 2 }).section, 1)
   assert.equal(requestedScope(body, { section: 2 }).window, 0)
   const narrowed = requestedScope(body, { scope: 'selection' })

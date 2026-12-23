@@ -198,9 +198,17 @@ async function assemblePlan(
     }
   })
   const noops = diff.filter(d => d.noop).map(d => d.changeId)
+  // Build a list from its first item so each following paragraph can join the reviewed predecessor.
+  const listOrder = proposal.changes.every(
+    c => c.suggestion.operation === 'organize' && c.suggestion.format.kind === 'paragraph' && c.suggestion.format.list,
+  )
   const order = proposal.changes
     .filter(c => !noops.includes(c.id))
-    .sort((a, b) => b.anchor.ordinal - a.anchor.ordinal || b.target.start - a.target.start || (a.id < b.id ? -1 : 1))
+    .sort((a, b) =>
+      listOrder
+        ? a.anchor.ordinal - b.anchor.ordinal
+        : b.anchor.ordinal - a.anchor.ordinal || b.target.start - a.target.start || (a.id < b.id ? -1 : 1),
+    )
     .map(c => c.id)
   if (proposal.tracking === 'native' && !supportsNativeTracking(snapshot, proposal.changes, order))
     throw new PlanningFailure('proposal_unsupported')
