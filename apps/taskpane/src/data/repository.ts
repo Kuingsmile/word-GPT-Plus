@@ -7,17 +7,11 @@ import {
   encodeContract,
   type ExecutionReceipt,
   ExecutionReceiptSchema,
-  historySession,
   type InstalledRecipePack,
   type LibraryRecipe,
-  limits,
-  maxStoredConversations,
-  measureJson,
   parseContract,
   recipeLibrary,
   RecipePackSchema,
-  resetSession,
-  type SessionState,
   type Settings,
   SettingsSchema,
   type StoredConversation,
@@ -48,28 +42,8 @@ export class WorkspaceRepository {
   data: WorkspaceData = emptyWorkspace()
   mode: StorageMode = 'opening'
   failure: PersistenceFailure['code'] | null = null
-  session: SessionState | null = null
+  activeConversationId: string | null = null
   private pending: WorkspaceData | null = null
-  // Published workspace snapshots and their records are replaced on write.
-  private readonly sizes = new WeakMap<object, ReturnType<typeof measureJson>>()
-  private sizeOfBackup(data: WorkspaceData) {
-    let size = this.sizes.get(data)
-    if (!size) {
-      size = measureJson(workspaceExport(data, this.clock()))
-      this.sizes.set(data, size)
-    }
-    return size
-  }
-  get capacity() {
-    const rows = this.data.conversations.length
-    try {
-      const { bytes, nodes } = this.sizeOfBackup(this.data)
-      const fraction = Math.max(bytes / limits.jsonBytes, nodes / limits.nodes, rows / maxStoredConversations)
-      return { rows, maxRows: maxStoredConversations, percent: Math.ceil(fraction * 100) }
-    } catch {
-      return { rows, maxRows: maxStoredConversations, percent: 100 }
-    }
-  }
   private memoryCredentials = new Map<string, ProfileCredential>()
   private busy = false
   private backupRevision: number | null = null
@@ -163,31 +137,16 @@ export class WorkspaceRepository {
   private withConversation(conversation: StoredConversation, create: boolean, revision: number): WorkspaceData {
     const current = this.data
     const previous = current.conversations.find(item => item.id === conversation.id)
-    if (create && (previous || current.conversations.length >= maxStoredConversations)) throw new Error('history_limit')
+    if (create && previous) throw new Error('history_conflict')
     if (!create && !previous) throw new Error('history_not_found')
-    const next = {
+    if (!Number.isSafeInteger(revision)) throw new ContractValidationError()
+    return {
       ...current,
       revision,
       conversations: create
         ? [...current.conversations, conversation]
         : current.conversations.map(item => (item === previous ? conversation : item)),
     }
-
-    // Retain the workspace limits used on reopen. Only the row, the revision digits,
-    // and (for an append) one array separator can change the serialized size.
-    // Measure the complete export envelope so a successful save always fits a backup.
-    const base = this.sizeOfBackup(current)
-    const added = measureJson(conversation, 3)
-    const removed = previous ? (this.sizes.get(previous) ?? measureJson(previous, 3)) : { bytes: 0, nodes: 0 }
-    const separator = create && current.conversations.length > 0 ? 1 : 0
-    const bytes =
-      base.bytes + added.bytes - removed.bytes + separator + String(revision).length - String(current.revision).length
-    const nodes = base.nodes + added.nodes - removed.nodes
-    if (!Number.isSafeInteger(revision) || bytes > limits.jsonBytes || nodes > limits.nodes)
-      throw new ContractValidationError()
-    this.sizes.set(conversation, added)
-    this.sizes.set(next, { bytes, nodes })
-    return next
   }
   async savePreferences(settings: unknown): Promise<void> {
     const parsed = parseContract(SettingsSchema, settings)
@@ -339,20 +298,13 @@ export class WorkspaceRepository {
           ...imported.conversations.map(c => ({
             ...c,
             origin: 'import' as const,
-            // A profile ID in a file cannot grant permission to share an imported transcript.
-            // Keep the historical destination for provenance, but require a fresh local binding.
-            outcomes: c.outcomes.map(outcome => {
-              const archived = { ...outcome }
-              delete archived.profileId
-              return archived
-            }),
             conversation: { ...c.conversation, archived: true },
           })),
         ],
         operations: [...data.operations, ...imported.operations],
       }
     })
-    this.session = null
+    this.activeConversationId = null
     this.publish('session')
   }
   async newChat(): Promise<void> {
@@ -378,11 +330,11 @@ export class WorkspaceRepository {
       },
     })
     await this.enqueue({ conversation, create: true })
-    this.session = this.session ? resetSession(this.session, id) : historySession(id)
+    this.activeConversationId = id
     this.publish('session')
   }
   leaveChat(): void {
-    this.session = null
+    this.activeConversationId = null
     this.publish('session')
   }
   async renameConversation(id: string, title: string): Promise<void> {
@@ -400,7 +352,7 @@ export class WorkspaceRepository {
   }
   reopen(id: string): void {
     if (!this.data.conversations.some(c => c.id === id)) throw new Error('history_not_found')
-    this.session = historySession(id)
+    this.activeConversationId = id
     this.publish('session')
   }
   async branch(id: string, throughTurnId?: string): Promise<void> {
@@ -415,7 +367,7 @@ export class WorkspaceRepository {
       throughTurnId,
     )
     await this.enqueue({ conversation, create: true })
-    this.session = historySession(newId)
+    this.activeConversationId = newId
     this.publish('session')
   }
   async deleteConversation(id: string): Promise<void> {
@@ -428,7 +380,7 @@ export class WorkspaceRepository {
         operations: data.operations.filter(o => o.conversationId !== id),
       }
     })
-    if (this.session?.conversationId === id) this.leaveChat()
+    if (this.activeConversationId === id) this.leaveChat()
   }
   async saveConversation(record: StoredConversation): Promise<void> {
     const conversation = parseContract(StoredConversationV2Schema, record)
@@ -445,7 +397,7 @@ export class WorkspaceRepository {
     this.disposed = true
     this.memoryCredentials.clear()
     this.backend.close()
-    this.session = null
+    this.activeConversationId = null
     this.listeners.clear()
   }
 }

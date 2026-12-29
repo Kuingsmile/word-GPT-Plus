@@ -8,7 +8,7 @@
   <ProviderName>Kuingsmile</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="Word GPT Plus" />
-  <Description DefaultValue="Draft, review, and apply scoped edits in Word with Word GPT Plus." />
+  <Description DefaultValue="Ask questions about your document and use Agent to edit it directly in Word." />
   <IconUrl DefaultValue="http://localhost:3000/assets/icon-32.png" />
   <HighResolutionIconUrl DefaultValue="http://localhost:3000/assets/icon-64.png" />
   <SupportUrl DefaultValue="http://localhost:3000/Support.html" />

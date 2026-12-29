@@ -67,7 +67,7 @@
               @click="emit('open', history.id)"
             >
               <span class="history-title"
-                ><strong v-if="controller.drafts.hasMessage(history.id)" class="unsent">{{ ui('Unsent') }} · </strong
+                ><strong v-if="controller.session.hasMessage(history.id)" class="unsent">{{ ui('Unsent') }} · </strong
                 >{{ history.conversation.title }}</span
               >
               <span class="history-meta"
@@ -146,7 +146,7 @@ const histories = computed(() => {
     })
     .sort((a, b) => b.conversation.updatedAt.localeCompare(a.conversation.updatedAt))
 })
-const currentId = computed(() => controller.repository.session?.conversationId)
+const currentId = computed(() => controller.repository.activeConversationId)
 watch(
   () => open,
   async visible => {

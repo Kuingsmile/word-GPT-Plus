@@ -19,7 +19,6 @@ export class BrowserDevelopmentOfficeAdapter implements OfficeAdapter {
       protection: 'not_checked',
       nativeCapabilities: emptyNativeCapabilities(),
       apiFacts: [],
-      enabledDocumentTools: [],
     })
   }
   dispose(): void {

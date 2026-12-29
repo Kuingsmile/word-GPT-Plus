@@ -1,9 +1,6 @@
 name: Container build
 
 on:
-  push:
-    branches:
-      - '**'
   pull_request:
 
 permissions:

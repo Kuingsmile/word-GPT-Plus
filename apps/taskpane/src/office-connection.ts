@@ -66,10 +66,10 @@ export function useOfficeConnection() {
       return 'Browser development mode is active. Open the add-in in Word to read or edit a document.'
     if (state.value.status === 'ready')
       return state.value.report?.access === 'read_only'
-        ? 'You can read this document and download drafts. To apply edits, open a document you can edit.'
+        ? 'You can read this document and download replies. Open an editable document to make changes.'
         : state.value.report?.access === 'protected'
-          ? 'Word protects this document from changes. You can still work on a draft and download it.'
-          : 'Use Add context to choose what to share. Word GPT Plus checks document protection and asks before editing by default.'
+          ? 'This document is protected. You can still read it and download replies.'
+          : 'Messages include the document and selection by default. Agent can edit Word directly.'
     if (state.value.code === 'timeout')
       return 'Word is taking longer than expected. Check your connection and try again, or reload this pane. No document action was repeated.'
     if (state.value.code === 'permission_denied')

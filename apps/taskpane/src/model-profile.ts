@@ -88,7 +88,7 @@ export function editModelProfile(saved?: StoredProvider, choice: ProviderPreset 
       protocol: preset.protocol,
       auth: preset.auth,
       contextTokens: adapter === 'ollama' ? 8192 : 32768,
-      tools: adapter === 'anthropic' || adapter === 'openai_responses',
+      tools: true,
     },
   }
 }
@@ -120,7 +120,7 @@ export function credentialScope(endpoint: EndpointProfile): string {
 export function createModelConnection(profile: StoredProvider, endpoint: EndpointProfile, key: string) {
   const { contextTokens, tools } = profile.connection
   const outputTokens = profile.maxTokens
-  if (!outputTokens || outputTokens + 2048 >= contextTokens) throw new Error('model_token_limits')
+  if (!outputTokens || outputTokens > contextTokens) throw new Error('model_token_limits')
   const generation = parseContract(GenerationConfigSchema, {
     capabilities: {
       schemaVersion: 1,
@@ -144,7 +144,6 @@ export function createModelConnection(profile: StoredProvider, endpoint: Endpoin
     endpointId: endpoint.id,
     label: `${endpoint.label} · ${endpoint.model} · ${new URL(endpoint.baseUrl).host}`,
     providerOrigin: new URL(endpoint.baseUrl).origin,
-    contextCeiling: { contextTokens, outputTokens },
     toolsSupported: tools,
     canContinue: id => provider.canContinue(id),
     release: id => provider.release(id),

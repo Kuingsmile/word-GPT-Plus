@@ -49,7 +49,7 @@ function renderTokens(tokens: Token[], actions: Actions): Children {
     } else if (type === 'text') {
       if (!actions.citations.length || inLink) children.push(content)
       else {
-        for (const part of content.split(/(\[S[1-9]\d?\])/g)) {
+        for (const part of content.split(/(\[S[1-9]\d*\])/g)) {
           const label = part.slice(1, -1)
           if (part.startsWith('[') && part.endsWith(']') && actions.citations.includes(label)) {
             children.push(
@@ -86,7 +86,7 @@ function renderTokens(tokens: Token[], actions: Actions): Children {
       if (type === 'link_open') {
         inLink = true
         const href = token.attrGet('href')
-        if (typeof href === 'string' && href.length <= 2048 && safeContentUrl(href)) {
+        if (typeof href === 'string' && safeContentUrl(href)) {
           tag = 'a'
           Object.assign(attributes, { href, title: href, target: '_blank', rel: 'noopener noreferrer nofollow' })
         }
@@ -118,18 +118,16 @@ export default defineComponent({
     return () => {
       try {
         const tokens = parseMessageMarkdown(props.text)
-        const count = tokens.reduce((sum, token) => sum + 1 + (token.children?.length ?? 0), 0)
-        if (count <= 4096)
-          return h(
-            'div',
-            { class: 'markdown' },
-            renderTokens(tokens, {
-              citations: props.citations,
-              cite: label => emit('cite', label),
-              copy: text => emit('copy', text),
-              copyLabel: ui('Copy code'),
-            }),
-          )
+        return h(
+          'div',
+          { class: 'markdown' },
+          renderTokens(tokens, {
+            citations: props.citations,
+            cite: label => emit('cite', label),
+            copy: text => emit('copy', text),
+            copyLabel: ui('Copy code'),
+          }),
+        )
       } catch {
         // Text is still selectable if formatting fails.
       }

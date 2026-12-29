@@ -7,13 +7,11 @@ function runWorker<T>(job: DocxJob, signal: AbortSignal): Promise<T> {
     if (signal.aborted) return reject(new Error('cancelled'))
     const worker = new Worker(new URL('./docx-worker.ts', import.meta.url), { type: 'module' })
     const cancel = () => finish(null)
-    const timeout = setTimeout(cancel, 10_000)
     function finish(result: T | null) {
       signal.removeEventListener('abort', cancel)
-      clearTimeout(timeout)
       worker.terminate()
       if (result) resolve(result)
-      else reject(new Error('unreadable_document'))
+      else reject(new Error(signal.aborted ? 'cancelled' : 'unreadable_document'))
     }
     signal.addEventListener('abort', cancel, { once: true })
     worker.onmessage = event => finish(event.data)
@@ -33,7 +31,6 @@ function runWorker<T>(job: DocxJob, signal: AbortSignal): Promise<T> {
 
 export async function readDocx(file: File, input: DocxInput, signal: AbortSignal): Promise<Unzipped> {
   if (!/\.docx$/i.test(file.name)) throw new Error('unsupported_file')
-  if (file.size > 8_388_608) throw new Error('file_size')
   return runWorker({ input, buffer: await file.arrayBuffer() }, signal)
 }
 

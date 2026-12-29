@@ -1,5 +1,5 @@
 import { ContextFailure, ConversationRuntime, type ConversationTransport } from '@word-gpt-plus/core'
-import type { DeepReadonly } from 'vue'
+import { type DeepReadonly, shallowReactive } from 'vue'
 
 import { ConversationSaves, type SaveState } from './data/conversation-saves.ts'
 import type { WorkspaceRepository } from './data/repository.ts'
@@ -11,6 +11,22 @@ export class ConversationSession {
   get chatView(): DeepReadonly<ConversationRuntime['view']> | null {
     return this.chatSnapshot
   }
+  private readonly messages = shallowReactive(new Map<string, string>())
+  get message() {
+    return this.messages.get(this.runtime?.conversationId ?? '') ?? ''
+  }
+  setMessage(text: string) {
+    const id = this.runtime?.conversationId ?? ''
+    if (text) this.messages.set(id, text)
+    else this.messages.delete(id)
+  }
+  hasMessage(id: string) {
+    return this.messages.has(id)
+  }
+  prune(ids: ReadonlySet<string>) {
+    for (const id of this.messages.keys()) if (id && !ids.has(id)) this.messages.delete(id)
+  }
+
   private initializingConversation = false
   runtime: ConversationRuntime | null = null
   transport: ConversationTransport | null = null
@@ -21,25 +37,6 @@ export class ConversationSession {
   private progressTimer: ReturnType<typeof setTimeout> | undefined
 
   private disposed = false
-  private shareHistory = false
-  get includeOtherHistory() {
-    return this.shareHistory
-  }
-  set includeOtherHistory(include: boolean) {
-    this.runtime?.setIncludeOtherHistory(include)
-    this.shareHistory = include
-  }
-  get otherHistory() {
-    const view = this.chatSnapshot
-    const origin = this.transport?.providerOrigin
-    if (!view || !origin) return false
-    if (view.outcomes.some(o => o.outcome === 'completed' && (!o.profileId || o.providerOrigin !== origin))) return true
-    const known = new Set(view.outcomes.flatMap(o => [o.assistantTurnId, o.requestTurnId]))
-    return view.conversation.turns.some(
-      t => t.role !== 'tool' && !known.has(t.id) && t.parts.some(p => p.type === 'text' && p.text),
-    )
-  }
-  readonly cancellations: { runId: string; stoppedAt: string | null; settledAt: string }[] = []
 
   constructor(private readonly repository: WorkspaceRepository) {}
   connect() {
@@ -52,7 +49,6 @@ export class ConversationSession {
     )
   }
   setTransport(transport: ConversationTransport | null) {
-    if (this.transport !== transport) this.shareHistory = false
     this.transport = transport
     this.runtime?.setTransport(transport)
   }
@@ -67,10 +63,9 @@ export class ConversationSession {
       this.sessionVersion++
       this.saveState = 'idle'
     }
-    this.shareHistory = false
     this.runtime?.stop()
     this.saves.stage()
-    const stored = this.repository.data.conversations.find(c => c.id === this.repository.session?.conversationId)
+    const stored = this.repository.data.conversations.find(c => c.id === this.repository.activeConversationId)
     const record = stored && (this.saves.latest(stored.id) ?? stored)
 
     if (!record) {
@@ -85,11 +80,11 @@ export class ConversationSession {
         id: newId,
         cancellation: () => new AbortController(),
         changed: progress => this.runtimeChanged(progress),
-        settled: timing => {
-          this.cancellations.push(timing)
-          if (this.cancellations.length > 32) this.cancellations.shift()
-        },
       })
+    if (this.initializing && this.messages.has('')) {
+      this.setMessage(this.messages.get('')!)
+      this.messages.delete('')
+    }
     this.runtime.setTransport(this.transport)
     this.chatSnapshot = this.runtime.view
   }

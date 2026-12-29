@@ -3,124 +3,97 @@
 Word GPT Plus runs inside a Word task pane. The production site serves static files. Each pane owns its conversation,
 model connections, Word session and local workspace. Model requests go directly to the chosen endpoint.
 
-## Where to make a change
+## Package boundaries
 
-| Responsibility | Entry points | Invariant |
+| Package | Responsibility | Entry points |
 | --- | --- | --- |
-| Startup and lifecycle | [use-workspace.ts](../apps/taskpane/src/use-workspace.ts), [office-connection.ts](../apps/taskpane/src/office-connection.ts) | A failed or late initialization cannot substitute a simulated host in production. |
-| Chat and navigation | [ChatWorkspace.vue](../apps/taskpane/src/ChatWorkspace.vue), [MessageComposer.vue](../apps/taskpane/src/MessageComposer.vue), [conversation-controller.ts](../apps/taskpane/src/conversation-controller.ts), [conversation-session.ts](../apps/taskpane/src/conversation-session.ts) | One active transcript per pane. Views can switch without rebuilding the provider connection. |
-| Word evidence | [document-pipeline.ts](../apps/taskpane/src/document-pipeline.ts), [document-context-store.ts](../apps/taskpane/src/document-context-store.ts), [context-reader.ts](../packages/office/src/context-reader.ts) | Local preview and provider sharing are distinct operations. Recheck a preview before sharing and the live target again before publishing the response. |
-| Local references | [reference-file.ts](../apps/taskpane/src/reference-file.ts), [docx-worker.ts](../apps/taskpane/src/docx-worker.ts), [source-selection.ts](../apps/taskpane/src/source-selection.ts) | Read a user-selected file locally. Send only approved titles, text and citation labels. A reference can never grant Word access. |
-| Provider streaming | [model-session.ts](../apps/taskpane/src/model-session.ts), [adapter.ts](../packages/providers/src/adapter.ts), [conversation-runtime.ts](../packages/core/src/conversation-runtime.ts) | Normalize and validate events in order. A stale or stopped run cannot publish into the next conversation. |
-| Agent | [agent.ts](../packages/core/src/agent.ts), [agent-store.ts](../apps/taskpane/src/agent-store.ts), [document-agent.ts](../apps/taskpane/src/document-agent.ts) | Only enabled tools can run. The task pane chooses the review policy. A decision or receipt continues the same live run. |
-| Edits and receipts | [edit-review.ts](../apps/taskpane/src/edit-review.ts), [edit-planning.ts](../packages/core/src/edit-planning.ts), [edit-execution.ts](../packages/core/src/edit-execution.ts), [native-targets.ts](../packages/office/src/native-targets.ts) | Bind approval to the exact version and selected changes. Reacquire Word targets and verify the result of each dispatch. |
-| Storage | [repository.ts](../apps/taskpane/src/data/repository.ts), [conversation-saves.ts](../apps/taskpane/src/data/conversation-saves.ts), [backend.ts](../apps/taskpane/src/data/backend.ts), [indexed-workspace.ts](../apps/taskpane/src/data/indexed-workspace.ts) | Commit the expected workspace revision with the changed records. An older pane cannot overwrite newer work. |
+| Task pane | Vue UI, connection selection, attachments, local data and Word actions | [conversation-controller.ts](../apps/taskpane/src/conversation-controller.ts), [ChatWorkspace.vue](../apps/taskpane/src/ChatWorkspace.vue), [MessageComposer.vue](../apps/taskpane/src/MessageComposer.vue) |
+| Core | Conversation state, tool definitions, request and edit types, storage schemas | [conversation-runtime.ts](../packages/core/src/conversation-runtime.ts), [agent.ts](../packages/core/src/agent.ts), [planning-contracts.ts](../packages/core/src/planning-contracts.ts) |
+| Office | Office.js startup, Word ranges, reads, writes and DOCX generation | [lazy-document.ts](../packages/office/src/lazy-document.ts), [document-context.ts](../packages/office/src/document-context.ts), [docx.ts](../packages/office/src/docx.ts) |
+| Providers | Direct model connections, protocol translation and stream events | [adapter.ts](../packages/providers/src/adapter.ts), [browser/index.ts](../packages/providers/src/browser/index.ts) |
 
-The [dependency check](../scripts/dependency-boundaries.mjs) parses TypeScript and Vue scripts, including lazy imports.
-Core owns the data contracts and domain logic. The Office and provider adapters each depend on core. The Vue application
-assembles those ports and owns UI state. Keep SDK imports inside the corresponding adapter. Keep test doubles under
-[tests](../tests). The simulated browser development mode is explicitly selected by `pnpm dev:browser`.
+The [dependency check](../scripts/dependency-boundaries.mjs) examines static and lazy imports in TypeScript
+and Vue. Both adapters depend on core. Keep SDK imports in their adapters and test doubles under [tests](../tests).
+The task pane assembles the ports. Production initialization failures remain visible. Use `pnpm dev:browser`
+for simulated development outside Word.
 
-## Request lifecycle
+## Sending a message
 
-The [Word connection](../packages/office/src/lazy-document.ts) exposes supported scopes after inspecting
-the host. It loads document operations on the first read. Concurrent reads share the import and check
-their own cancellation and scope before continuing. Navigation and edit actions require a live session.
+1. The [composer](../apps/taskpane/src/ComposerToolbar.vue) offers **Ask** and **Agent**. The pane captures
+   the active model, instructions and selected references for the request. Writing tasks provide reusable
+   instructions. A style task runs locally in Word.
+2. **Include current document** starts on when connected to Word. At send time the
+   [resolver](../apps/taskpane/src/document-request.ts) loads the full body and current selection in
+   [one Word sync](../packages/office/src/full-text.ts). It includes selected text as a separate section when
+   present. Blank documents work. Moving the cursor during a response leaves the response intact. The next
+   send reads the latest text. Retry also uses the current attachment settings.
+3. [References](../apps/taskpane/src/source-selection.ts) are selected on add. A pasted text, UTF-8 file or
+   [DOCX body](../apps/taskpane/src/reference-file.ts) contributes its title and full extracted text to either
+   workflow. A [worker](../apps/taskpane/src/docx-worker.ts) unpacks the DOCX. The pane yields to user input
+   while walking long XML documents. Changing models keeps the selection. Changing chats drops the files.
+   Clicking a matching citation in a reply opens the source list.
+4. The current model receives the conversation's completed messages, including messages from other providers
+   and imported chats. Failed attempts and old tool calls are excluded from new prompts. For a plain conversation
+   without Word or reference content, use Ask, clear the document toggle and deselect references. Start a new
+   chat to leave earlier messages behind.
+5. The [runtime](../packages/core/src/conversation-runtime.ts) streams replies immediately, including replies
+   grounded in Word or references. The UI batches display updates. Markdown rendering does not require quotes
+   or citations. The runtime checks event order, cancellation and terminal status before completing the turn.
+   Provider continuations and full tool results for an Agent request stay in the live run. A cancelled stream
+   cannot append to a later chat.
 
-1. A starter or task sets up a message. The user's send action pins the current task, workflow, provider and scope.
-   Switching profiles keeps messages from other providers and imported chats local unless the user includes them.
-   A branch remaps message IDs and carries no Word handles or tool permissions.
-2. The resolver reads only the selected scope. Longer stories have windows of up to 192 paragraphs, with up to 24
-   blocks in a request and additional limits on excerpts and total bytes. An overview may miss content. The pane reports
-   coverage and lets the reader inspect sequential groups or jump to a heading.
-   The [full-text reader](../packages/office/src/full-text.ts) is a separate, read-only option for Ask and Draft.
-   Each request requires a local preview before Send. It checks story membership before reading in
-   groups of 32 and groups contiguous paragraphs into at most 24 citable passages. The scope must fit the
-   paragraph, JSON byte and model budgets in full. Recheck the ordered text, paragraph boundaries and live
-   range positions before using the answer or following a citation. A passage cannot become an edit target.
-3. Normal chat streams text. The UI refreshes the current assistant turn at most once per 32 ms while streaming.
-   Document answers remain pending until source IDs, visible Markdown markers, exact quotations and document freshness
-   pass their checks. People still need to verify paraphrases. Model-authored HTML stays inert.
-4. The provider adapter uses an idle deadline, a total deadline and a separate abort signal. A native continuation
-   is valid only for the same prior turns and instructions. Stop releases local state. The server may already have
-   processed the request. Retry requires an explicit gesture.
-5. [Saved tool records](../packages/core/src/tool-history.ts) contain short arguments, edit counts, outcomes and
-   receipt references. They omit full Word evidence, raw proposals and live fingerprints. Native provider IDs and
-   continuations are scoped to a run. Reopening history cannot replay calls. Short arguments, user messages and
-   answers may still contain private data.
+## Agent and Word tools
 
-## Adding an Agent tool
+New model profiles enable tool calling by default. A profile can mark a model as text-only in **Connection**.
+The [Agent store](../apps/taskpane/src/agent-store.ts) starts the run with all Word tools when a Word port
+is connected. The document toggle controls the automatic attachment only. Agent can still ask Word for
+content and change it. Without Word, Agent offers the two utility tools.
 
-Use [defineTool](../packages/core/src/tool-registry.ts) and register the module once in
-[tools/index.ts](../packages/core/src/tools/index.ts). Each declaration supplies a name, description, strict Zod
-object schema, risk and an `execute(args, ctx)` function. Use `requires` for prerequisite tools, `capability` for
-host support and `instructions` for any additional model guidance. The registry generates portable model schemas,
-validates model arguments and supplies the tool list for the pane. Optional localized labels live in
-[locales/agent.ts](../apps/taskpane/src/locales/agent.ts). An unlabelled extension displays its name.
+| Tools | Behavior |
+| --- | --- |
+| `read_document`, `navigate_source` | Read the body, selection, a section, header, footer, footnote or endnote. Filter by heading, level, keyword or supported page number. Select a returned range or place the cursor at either end. |
+| `read_properties`, `read_comments`, `inspect_table` | Read metadata and comments, or inspect the selected cell or a cell by table, row and column. |
+| `edit_text`, `insert_content` | Edit the selection or returned text targets. Insert plain text or supported Markdown at a placement. |
+| `organize`, `move_paragraph`, `replace_cell` | Apply styles, lists, indents and page breaks, move a paragraph or update cell text. |
+| `get_datetime`, `calculate` | Provide time and arithmetic results without Word. |
 
-Each run starts with the tools enabled for the chosen Word scope and host. Enabling another tool takes
-effect on the next run. The Agent checks the original permissions again before sending a continuation,
-including results collected earlier in the batch, and immediately before each Word write.
+The [structural reader](../packages/office/src/context-reader.ts) returns the requested text, formatting and
+target IDs. The Office adapter retains the corresponding Word ranges for the run. A later read of a different
+story leaves earlier ranges available. The local outline uses the same reader. Releasing the ranges ends
+their lifetime. Opening a saved conversation never replays a call.
 
-- `utility` works without a document. See [utility.ts](../packages/core/src/tools/utility.ts).
-- `read` requires a selected scope. Document body reads may narrow to a section or a selection in the body.
-  Word checks the story before loading the selected text. Source navigation retires the old targets and keeps the run active.
-- `write_preview` builds an edit plan through the shared planner. The model cannot supply native handles.
-- `write_direct` runs alone and uses the application's execution port. The built-in tool accepts only the exact
-  proposal ID, version and fingerprint returned by the current preview.
+[AgentRun](../packages/core/src/agent.ts) processes each batch in order, including multiple writes. A tool
+failure becomes a result the model can use on the next step. The run continues until the model finishes, the
+request fails or the user presses **Stop**. There is no pane-imposed step count, elapsed deadline or byte
+budget for the run. Provider context windows, configured output tokens, Word API support, browser memory and
+available storage still affect large requests.
 
-The default ceiling is 64 steps in 10 minutes, counting model calls and tool actions. The
-[budget](../packages/core/src/agent-budget.ts) accounts for 512 KiB per request, 12 MiB of cumulative input,
-256 KiB of generated output and 64 KiB per tool result. The user's step setting and estimated model context
-can impose smaller limits. Long reads support window, chunk, chunk size, heading and keyword filters.
+To add a tool, use [defineTool](../packages/core/src/tool-registry.ts) and register it once in
+[tools/index.ts](../packages/core/src/tools/index.ts). Provide a name, description, kind (`utility`, `read`
+or `write`), Zod input object and `execute(args, ctx)`. The registry derives the portable provider schema
+from the input type. Add labels in [agent.ts](../apps/taskpane/src/locales/agent.ts) and
+[ui.ts](../apps/taskpane/src/locales/ui.ts), then test dispatch and the visible result.
 
-## Updates to Word
+## Direct changes to Word
 
-The model can suggest changes only against the supplied evidence. The application also builds plans for local
-draft insertion and organization. They share a review and execution path. Updating a preview invalidates earlier
-approval and keeps the Agent waiting for a decision on the revised version. Agent defaults to
-**Confirm before applying**. A single decision sends the result back to the model.
-**Auto-apply safe edits** allows single-line plain text additions and replacements in verified, writable,
-unprotected body text. Other edits require review. Both paths use the same pre-write target checks and readback.
-Writes retire the current snapshot. The next edit requires a fresh read. Rejection or an uncertain write ends
-write access for the rest of this run.
+[Reply actions](../apps/taskpane/src/ReplyActions.vue) support copy, DOCX download and direct insertion.
+The primary button uses the saved placement, initially **Replace selection**. With a collapsed selection
+it inserts at the cursor. The menu offers all placements and an optional Markdown mode.
+[Markdown conversion](../packages/core/src/markdown.ts) and [Word serialization](../packages/office/src/word-parts.ts)
+also power the standalone DOCX download. Downloading a reply or applying a local DOCX template leaves the
+open document unchanged.
 
-Word operations can fail after a change reaches the document. The executor records dispatch intent, checks host
-identity and protection, serializes writes per document, and uses readback to classify the result. A lost reply
-never triggers automatic replay. A live inverse is available only for supported changes while the target remains
-unchanged. If Stop arrives after dispatch, the pane still checks the result and keeps undo available for a
-fully verified, journaled edit. Overlapping edits to one paragraph must be undone newest first. Unrelated
-paragraphs can be restored independently. The pane keeps up to 32 live actions in a session and releases
-their tracked objects on eviction, recovery or session change. Reloaded and imported receipts are history.
-Preserve a separate copy of important documents before testing edits.
+Reply insertion, local organization and Agent edits share the
+[execution path](../apps/taskpane/src/edit-execution.ts). The [Office adapter](../packages/office/src/edit-execution.ts)
+serializes Word operations through the document queue. Text changes check the supplied original text,
+offsets and overlapping ranges before dispatch. A successful final Word sync completes the action. Word keeps
+its existing Track Changes setting. Use Word's own Undo command, once per change as needed.
 
-### Tracked changes
-
-The [tracking session](../packages/office/src/tracking-mode.ts) records the original mode before the first
-write, then restores it only when identity, permissions, protection and the expected mode still match.
-The [revision reader](../packages/office/src/native-revisions.ts) checks native ranges and matches each item by
-author, time, type and text against its [markup](../packages/office/src/tracked-text.ts). Ambiguous items stop
-review. Navigation and review controls only exist on a verified live session. A saved receipt contains no
-revision text, attribution or active permissions.
-
-### Draft files and insertion
-
-The [draft editor](../apps/taskpane/src/pane-drafts.ts) holds one local draft per conversation alongside
-independent revisions of model replies. An untitled draft needs no conversation or connection. Its first
-requested insertion review creates a session for the eventual receipt. Only the session can recognize Word's
-emoji fallback font inside its own recorded [inserted spans](../packages/office/src/inserted-text.ts).
-
-The [Markdown converter](../packages/core/src/markdown.ts) produces validated new content. The
-[Word parts serializer](../packages/office/src/word-parts.ts) writes only that content. The
-[DOCX exporter](../packages/office/src/docx.ts) adds a standalone layout and packages a local download.
-It never reads the active document. A download can hold up to 512 blocks and 32,768 UTF-16 units.
-Insertion allows up to 256 blocks and 32,768 UTF-16 units and uses the same planner as other Word edits.
-
-The [insertion verifier](../packages/office/src/new-content-ooxml.ts) compares text, formatting, lists, table
-geometry and embedded images after the write. Word may store final formatting on the paragraph mark.
-When the insertion ends exactly at the content boundary, verification can read through that mark without
-changing the write range. [Readback normalization](../packages/office/src/word-readback.ts) runs on a
-private parsed copy. Unexpected structures or mismatched values leave the result unconfirmed.
+Stop cancels future work. A change already submitted to Word may finish. A lost sync response after dispatch
+produces an uncertain result and the pane shows the Office error code when available. Inspect Word before
+retrying. The executor never automatically repeats a write. The latest result is visible in the pane.
+For an active chat, saving an edit receipt is independent of applying the edit. Memory-only sessions can
+also edit Word. Older receipt records remain readable as history.
 
 ## Local storage
 
@@ -133,8 +106,10 @@ private parsed copy. Unexpected structures or mismatched values leave the result
   Export includes the latest pending conversations, including when persistence is blocked.
 - Credentials are scoped to a profile and endpoint. Remembered keys have a separate store. New profiles default
   to session-only keys. Treat scripts on the add-in origin as trusted code.
-- The backup has a 2 MiB JSON limit plus structural limits. It excludes saved keys, pending draft edits, unsent
-  composer text and live Word authority. A transcript download contains visible user and assistant text.
+- Backups include saved conversations and receipt history. They exclude saved keys, unsent composer text,
+  live Word ranges and attachments. [Tool summaries](../packages/core/src/tool-history.ts), messages and
+  replies can contain private details. The transcript download contains visible user and assistant text.
+- Existing task recipes using the retired writing workflows open in Ask. A saved step preference has no effect.
 - For a conflicting writer, export the unsaved pane first. Memory recovery allows work to continue until the
   pane closes. Reopening the original origin exposes the last committed workspace.
 
@@ -171,16 +146,12 @@ Before distributing a build, use an isolated Word profile and a disposable docum
 origins you intend to support. Test the exact build and manifest pair. Record the OS, Word build, API support
 and any displayed diagnostic code. Keep keys and document contents out of issue reports.
 
-- Open from a fresh install and after a previous deployment. Confirm that the matching task pane and assets load.
-  On the web or a protected document, confirm that unavailable write actions remain unavailable.
-- Preview a selection, a section with headings and a document longer than one window. Move the selection between
-  preview and send. Check that the pane asks for a new read. Check a verified source against the selected text.
-- On supported desktop Word, review two separate edits and apply one. Test native tracking on a fresh copy.
-  Check revision authorship, surrounding styles and the original tracking mode. Verify that an intervening manual
-  edit prevents restoration.
-- Check a blank document, a new paragraph, Markdown headings and lists, and headers and footers where available.
-  Inspect preserved comments, fields, links and bookmarks. Use a separate copy to test failure and recovery.
-- With an approved model account or local server, test connection, stream, stop, retry, a short tool request
-  and a deliberate endpoint change. Confirm provider usage and that other providers' history stays local by default.
-- Run a two-step text change in both execution modes. Inspect both receipts and undo in reverse order. Confirm
-  that a rich edit still waits for a decision and that a rejected change is never retried by the Agent.
+- Check a fresh install, then an upgrade with existing profiles, recipes, chats and receipts.
+- Ask about a long document, first with selected text and then with the toggle off. Move the cursor while
+  the answer streams. Try an empty body and a read-only document.
+- Send references in both workflows. Switch profiles or import a chat and confirm that earlier messages
+  reach the selected model. Test Stop and Retry with a slow provider.
+- Insert a reply at the cursor, replace a selection, append at the end and insert a Markdown list and table.
+  Verify Undo with Track Changes both on and off. Inspect surrounding styles, fields, pictures and bookmarks.
+- Ask Agent to read several stories, navigate back, update a cell and make multiple edits. Check the results
+  and Word's own undo stack. Check permission failures and connection loss using a separate copy.

@@ -5,7 +5,7 @@
 
   <h2 align="center">Word GPT Plus</h2>
   <p align="center">
-    Ask, draft, revise, and run AI Agents in Microsoft Word
+    Ask about your document or let Agent edit it directly in Microsoft Word
     <br />
     <a href="https://github.com/Kuingsmile/word-GPT-Plus/blob/master/LICENSE">
       <img src="https://img.shields.io/github/license/Kuingsmile/word-GPT-Plus?style=flat-square" alt="license" />
@@ -29,7 +29,7 @@ English | [简体中文](README_cn.md) · [Changelog](CHANGELOG.md)
 <a id="introduction"></a>
 ## 📋 Introduction
 
-Word GPT Plus is an open-source Microsoft Word add-in that brings your choice of AI models and a document-aware Agent directly into the Word task pane. Ask questions about a document, draft and format new content, or review scoped edits without leaving Word. You stay in control of what content is shared with your model and which changes are applied to your document.
+Word GPT Plus is an open-source Microsoft Word add-in. Connect a model, ask a question about the open document, or let Agent edit it directly. Replies stream in the task pane. You can copy them, insert them in Word or download them as DOCX.
 
 <a id="features"></a>
 ## ✨ Features
@@ -44,29 +44,20 @@ Word GPT Plus is an open-source Microsoft Word add-in that brings your choice of
   - **Ollama**: Local models on your machine with on-demand **List installed models** discovery
   - Custom model names, endpoints, temperature, context limits, and output token budgets per profile
 
-- **Document-Aware Chat & Workflows**:
-  - Unified task pane with four workflows: **Ask**, **Draft**, **Propose edits**, and **Agent**
-  - Local document preview for selected text, a section, or long document windows (up to 192 paragraphs per window / 24 blocks), plus a read-only **All paragraph text** option (up to 512 paragraphs / 64 KiB)
-  - Real-time streaming replies with verified source markers that jump back to Word
-  - Searchable conversation history with renaming, downloading, and branching
+- **Ask and Agent**
+  - Send the whole document body and current selection by default. Turn off **Include current document** for a message without the automatic Word attachment.
+  - Chat across models with searchable history, downloads and branches.
+  - Use all 12 Agent tools when connected to Word. Agent can read different parts of a document, inspect tables and comments, navigate, edit text and apply styles.
+  - Stop an active request in the pane and undo edits in Word.
 
-- **Intelligent Agent Mode with Guarded Execution**:
-  - 12 built-in tools for utility calculations, document reading, editing, and formatting—toggle individual tools on or off
-  - Search long documents by heading or keyword, inspect table cells, read comments and document properties, prepare text/Markdown/style edits, and navigate to live sources
-  - Configurable execution policy: **Confirm before applying** (default) or **Auto-apply safe edits** for verified single-line plain text insertions and replacements
-  - **Edit history** with receipts and live undo (**Undo these edits if unchanged**)
+- **Word editing**
+  - Insert plain text or convert Markdown headings, lists, emphasis, tables and links into Word formatting.
+  - Manage paragraphs, lists, indents and tables locally with **Organization and styles**.
+  - Download a reply as DOCX or apply a DOCX template to another file and download the formatted copy.
 
-- **Safe Review, Formatting & Native Tracked Changes**:
-  - Compare proposed edits side by side, revise individual suggestions, and approve only the changes you want
-  - Generate native Word **Tracked Changes** for supported text edits on compatible desktop Word
-  - Organize headings, paragraphs, lists, and tables with explicit style recipes
-  - Apply a DOCX template to another file locally and download a formatted copy
-  - Preview and convert supported Markdown (headings, lists, emphasis, tables, links) into Word formatting, or insert literal text
-
-- **Local Drafts, Writing Tasks & Reference Sources**:
-  - Built-in **Local draft** editor (works even without connecting a model) and **Download DOCX** / TXT / MD export (works even in read-only documents)
-  - Parameterized **Writing tasks** (drafting, summarizing, shortening, tone revision, translation, proofreading, terminology check, and style recipes), plus custom saved tasks and versioned JSON recipe packs
-  - **Reference sources**: Paste text or extract editable excerpts locally from unencrypted `.docx`, `.txt`, or `.md` files with explicit per-excerpt sharing approval
+- **Writing tasks and references**
+  - Use parameterized tasks, personal prompts and versioned team packs.
+  - Attach pasted text or local DOCX, TXT and Markdown files to either workflow. Added references start selected.
 
 - **Modern Experience & Accessibility**:
   - Clean layout designed for narrow Word task panes with keyboard navigation
@@ -82,8 +73,7 @@ Word GPT Plus is an open-source Microsoft Word add-in that brings your choice of
 #### Software
 
 - **Microsoft Word**: Microsoft 365 Word on Windows, Mac, or Word on the web supporting `WordApi 1.3` and the required core Office APIs.
-  - Word on the web supports reading and previews where the required APIs are available.
-  - Applying edits and native tracked changes requires compatible desktop Word with `WordApi 1.6`, `WordApiDesktop 1.4`, and the APIs for the operation. ([Word API requirement sets](https://learn.microsoft.com/en-us/office/dev/add-ins/reference/requirement-sets/word-api-requirement-sets))
+  - Available actions depend on your document permissions and the [Word APIs](https://learn.microsoft.com/en-us/office/dev/add-ins/reference/requirement-sets/word-api-requirement-sets) supported by the host.
 - **[Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)** (Windows)
 - **Node.js 24** (`24.22.1`) and **pnpm 12** (`12.11.2`) (only required for self-hosting locally or building from source)
 
@@ -241,71 +231,22 @@ See [Platform-specific installation instructions](deployment/README.md#word-inst
    - For local **Ollama**, click **List installed models** to fetch model names on demand. Make sure Ollama allows your add-in origin via `OLLAMA_ORIGINS` (see [HTTPS and local models](deployment/README.md#https-and-local-models)).
    - For any self-hosted or custom endpoint, allow the add-in's origin through CORS.
 3. Click **Test connection** to verify access, then click **Save and use model** to return to the conversation.
-   - New **OpenAI Responses** and **Anthropic Claude** profiles enable tool calling by default. For other tool-capable models, enable **This model supports tool calling** under **Model options**.
-4. Switch saved profiles below the message box. Messages from other providers and imported chats stay local unless you check **Include earlier messages from other providers or imports**.
+   - New profiles enable tool calling. If your model only supports text, clear **This model supports tool calling** under **Model options**.
+4. Switch models below the message box. The next model receives earlier messages in the chat, including imported history. Start a new chat for a separate conversation.
 
-### 2. Document Workflows
+### 2. Ask about a document
 
-In **Conversation**, choose the workflow that matches your task:
+**Ask** streams the answer as the model writes it. The pane reads the current Word body and any selected text when you send a message. For example, select a paragraph and ask “How does this affect the deadline in the last section?”
 
-- **Ask**: Explain passages, answer questions, and cite verified sources from your document.
-- **Draft**: Turn notes into a draft, summarize, or translate, then preview and insert into Word as literal text or formatted Markdown.
-- **Propose edits**: Generate structured, reviewable edits (such as shortening or proofreading) while preserving facts.
-- **Agent**: Let the model inspect and prepare multi-step document changes with built-in Word tools.
+For plain chat, choose **Ask**, clear **Include current document** and deselect any references. You can still copy or insert the reply. A long document or chat can exceed a model's context window. Choose a larger model, start a new chat or attach less material.
 
-**Sharing Document Context:**
+### 3. Let Agent work in Word
 
-1. Click **Add context → Selected text** (or choose a section or **Document body**) and click **Preview** to inspect what will be read locally.
-2. For long documents, **Document body** reads windows of up to 192 paragraphs (sampling up to 24 blocks per request). You can inspect coverage, jump to a heading, or read sequentially.
-3. For **Ask** and **Draft**, you can also choose **Range options → All paragraph text** for a document body or section. Preview locally before each send. It reads ordered paragraph text only (excluding formatting, objects, headers, footers, and notes) up to 512 paragraphs, 16,384 UTF-16 units per paragraph, and 64 KiB JSON total.
-4. Click **Send** to share the previewed range with your model, or remove the context chip at any time.
+Choose **Agent** and describe the change. For example, “Find the delivery schedule, change Monday to Tuesday and format the heading as Heading 2.” Agent can read the body, selection, sections, headers, footers, footnotes, endnotes, comments, properties and tables. It can also navigate to text and apply multiple changes in sequence.
 
-**Reviewing & Applying Results:**
+**Agent edits Word directly.** Its tools remain available when **Include current document** is off. Expand the tool records to see what happened. **Stop** ends the run. A change that has already reached Word may still finish. Check Word after a sync error before retrying and use Word's Undo to reverse changes. Word keeps your current Track Changes setting.
 
-- On any completed reply, click **Use as draft** to revise a copy without altering the original answer, then download it or choose a placement and click **Review draft insertion**.
-- For proposed edits, compare changes side by side, edit or deselect individual suggestions, and apply the approved preview—optionally as native Word **Tracked Changes** on compatible desktop Word.
-
-### 3. Agent Mode
-
-Choose **Agent** with a tool-calling model. Supported tools start enabled, and you can toggle individual tools under **Enabled tools**.
-
-**Utility Tools** *(available even without a Word range)*:
-
-- Get current date and time (UTC or IANA time zone)
-- Evaluate decimal arithmetic expressions
-
-**Document Reading Tools**:
-
-- Search by heading path, heading level or keyword. Paragraph excerpts include list labels, zero-based list levels and indents in points.
-- In **Document body** or **Section body**, filter by physical page on supported hosts. Word counts from page 1 regardless of printed numbering. Results include whole paragraphs or tables that intersect the page, so a source can span multiple pages. Long documents still use the reading windows above.
-- Select a verified source in Word or place the cursor at its start or end
-- Inspect simple table dimensions and the selected table cell
-- Read document properties (title, subject, category, keywords)
-- Read comments and resolution status in range
-
-**Document Editing & Formatting Tools**:
-
-- Propose targeted text edits against verified passages
-- Insert or replace plain text or formatted Markdown at the selected paragraph
-- Apply a heading style and insert a page break at the paragraph start in one reviewed change
-- Format consecutive whole paragraphs as a single numbered or bulleted list, change list levels and adjust left or first-line indents
-- Update the selected table cell
-- Apply verified edit previews according to your execution policy
-
-**Execution Policies & Safeguards:**
-
-- **Confirm before applying** *(default)*: Review or revise each preview before applying or rejecting it. The Agent receives the outcome and continues automatically. Rejecting a change or hitting an uncertain write stops further writes for that run.
-- **Auto-apply safe edits**: Automatically applies verified single-line plain text insertions and replacements in an unprotected document body. Deletions, rich content, formatting, tracked changes, and table edits still wait for your review. This setting lasts until you change it or reload the pane.
-- **Edit history & Undo**: Check **Edit history** for receipts. Use **Undo these edits if unchanged** while Word can still verify the target (undo multiple edits to the same paragraph in reverse order), or use Word's Undo.
-- **Run limits**: Up to 64 steps in 10 minutes (each model call and tool action counts as one step).
-
-**Example Agent Prompts:**
-
-- *"Search for the Budget section, summarize the key figures, and propose tighter wording for the opening paragraph."*
-- *"Read the comments in this range and propose edits to address each unresolved comment."*
-- *"Organize the headings and bullet lists in the selected section."*
-- *"Find the paragraph titled Findings on page 3. Apply Heading 1 and insert a page break before it."*
-- *"Turn the selected paragraphs into one numbered list. Keep their wording."*
+To work locally, open **+ → Organization and styles**. You can read the outline, navigate to headings, apply styles or lists, move paragraphs and update a selected table cell without a model.
 
 ### 4. Writing Tasks & Recipes
 
@@ -313,14 +254,14 @@ Click **+ → Writing tasks** to pick a reusable prompt template without losing 
 
 Built-in tasks include:
 
-- **Draft from notes** — Turn bullet notes into a structured draft for your audience
+- **Write from notes** — Turn bullet notes into structured text for your audience
 - **Executive summary** — Concise summary keeping decisions, risks, and next actions
 - **Shorten while preserving facts** — Trim length without dropping stated facts or defined terms
 - **Audience and tone revision** — Adjust tone for a target audience without changing commitments
 - **Translate** — Translate while preserving numbers, names, dates, and terminology
 - **Grammar and proofreading** — Explain and separate each grammar or spelling fix
 - **Terminology check** — Check consistency against your preferred terminology list
-- **Report styles & Letter styles** — Apply consistent built-in Word styles across a scoped range
+- **Report styles & Letter styles** — Choose **Apply styles to document** to apply built-in Word styles immediately. Your typed message stays in the composer.
 
 You can also save your own tasks and import or export versioned JSON recipe packs in **Preferences**.
 
@@ -329,13 +270,11 @@ from **Preferences → Tasks → Export team prompts**. In **Writing tasks**, ch
 to review and use the shared version in your chat. The site controls who can read the file. Sending a message
 shares the chosen instructions with your model.
 
-### 5. Local Drafts & Export to Word (DOCX)
+### 5. Insert or download a reply
 
-- Open **+ → Local draft** to write or paste text without connecting a model, or select **Use as draft** on any model reply.
-- Keep **Literal text** to preserve exact wording, or switch to **Markdown** to preview headings, lists, emphasis, tables, and links.
-- Click **Download DOCX** to generate a standalone `.docx` file locally—this works even in read-only documents and requires no Word edit permission. Use the header download icon to save raw `.txt` or `.md`.
-- Limits: A downloaded DOCX supports up to 32,768 UTF-16 units and 512 blocks; a single insertion into Word supports up to 32,768 units and 256 blocks.
-- Return to an active draft in the same chat via **+ → Resume local draft**. Draft revisions stay in memory until the pane closes and are never sent to the model.
+- Click **Insert into Word** to use your saved placement immediately. The default replaces selected text or inserts at the cursor.
+- Use the adjacent arrow to append, start a new line, insert before or after a paragraph, or place the reply at the start or end of the document. Select **Format as Markdown** before choosing a placement to convert supported formatting. Change the default under **Preferences → Insertion preference**.
+- Use **Copy response** for the original text or **Download DOCX** for a standalone file. Both work in a read-only document.
 
 ### 6. Apply a DOCX Template
 
@@ -345,16 +284,13 @@ shares the chosen instructions with your model.
 
 For best results, use the same named styles in both files, such as **Normal** and **Heading 1**. If the template uses hand-formatted examples, you can also use the first nonempty body paragraph of each style and its first text run. Manual formatting in the destination takes precedence unless you choose to override conflicting fonts, sizes, colors, spacing, alignment and indents in body paragraphs.
 
-The tool reads formatting stored in Word. It cannot interpret written instructions or infer which paragraphs should be headings. The copy keeps the destination’s theme, numbering, table styles, images, links, headers and footers. Use standard, unsigned, unencrypted `.docx` files with styles, up to 8 MiB each (main and style XML up to 2 MiB per part).
+The tool reads formatting stored in Word. It cannot interpret written instructions or infer which paragraphs should be headings. The copy keeps the destination’s theme, numbering, table styles, images, links, headers and footers. Use standard, unsigned, unencrypted `.docx` files with styles.
 
-### 7. Reference Sources
+### 7. References
 
-1. Open **+ → Reference sources**, paste text, or click **Open local file**.
-2. Inspect the extracted text, pick a section if needed, edit the title and excerpt, and click **Add excerpt**.
-3. Check the excerpts you want to include and explicitly allow sharing with the selected model, then send in **Ask** or **Draft**.
-
-- **Supported files**: Unencrypted `.docx` up to 8 MiB (main XML up to 2 MiB) and UTF-8 `.txt` / `.md` up to 1 MiB. Extracts body text only (no layout, headers, comments, or embedded media).
-- **Limits**: Up to 4 excerpts of 8,192 UTF-16 units each (subject to request capacity). File contents stay in memory until you switch chats or close the pane.
+1. Open **+ → References**. Use **Add files** to select one or more unencrypted `.docx` or UTF-8 `.txt` and `.md` files. Alternatively, paste text, enter an optional title and choose **Add reference**.
+2. Each item starts selected. Use **View text** to inspect it, or deselect or remove an item to leave it out. DOCX extraction reads body text without layout, headers or embedded media.
+3. Send in **Ask** or **Agent**. The selected model receives the titles and full extracted text. Switching profiles keeps references selected. Switching chats or closing the pane clears them.
 
 ### 8. Configuration Tips
 
@@ -369,7 +305,7 @@ The tool reads formatting stored in Word. It cannot interpret written instructio
 - **Local Storage**: Model profiles, preferences, recipes, and saved conversations are stored locally in IndexedDB (`WordGPTPlus` workspace) within the current browser or Word profile.
 - **Memory-Only API Keys by Default**: New API keys remain in memory for the current pane unless you explicitly enable **Remember API key on this device**. Because scripts on your add-in's origin can access remembered keys, only install manifests from hosts you trust.
 - **Direct Connection**: The task pane sends requests directly to your chosen model endpoint (or local Ollama server)—there is no intermediary application server handling your documents or keys.
-- **Backups & Upgrades**: Export and import workspace backups under **Preferences → Backups** (backups exclude saved API keys, unsent messages, and manual draft revisions). Export a backup before upgrading if you may need to roll back. Data and keys from 2.x remain untouched in their original storage; set up models in **Connection** for a new 3.0 workspace.
+- **Backups & Upgrades**: Export and import workspace backups under **Preferences → Backups** (backups exclude saved API keys, unsent messages and reference files). Export a backup before upgrading if you may need to roll back. Data and keys from 2.x remain untouched in their original storage; set up models in **Connection** for a new 3.0 workspace.
 
 See [Privacy notice](public/PrivacyPage.html) and [Backups and upgrades](deployment/README.md#backups-and-upgrades) for more details.
 

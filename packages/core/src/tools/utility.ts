@@ -5,9 +5,9 @@ import { defineTool } from '../tool-registry.ts'
 
 export const dateTime = defineTool({
   name: 'get_datetime',
-  risk: 'utility',
+  kind: 'utility',
   description: 'Current date and time in UTC and a local or IANA time zone.',
-  inputSchema: z.strictObject({ timeZone: z.string().max(80).optional() }),
+  inputSchema: z.strictObject({ timeZone: z.string().optional() }),
   execute({ timeZone }) {
     const now = new Date()
     const formatter = new Intl.DateTimeFormat('en-GB', { timeZone, dateStyle: 'full', timeStyle: 'long' })
@@ -53,9 +53,9 @@ function calculate(expression: string): number {
 
 export const calculator = defineTool({
   name: 'calculate',
-  risk: 'utility',
+  kind: 'utility',
   description: 'Evaluate decimal arithmetic with +, -, *, / and parentheses.',
-  inputSchema: z.strictObject({ expression: z.string().min(1).max(512) }),
+  inputSchema: z.strictObject({ expression: z.string().min(1) }),
   execute({ expression }) {
     return toolResult({ value: calculate(expression) })
   },

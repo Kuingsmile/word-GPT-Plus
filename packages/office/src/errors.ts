@@ -1,3 +1,5 @@
+import { ContextFailure, ExecutionFailure } from '@word-gpt-plus/core'
+
 import type { OfficeFailureCode } from './types.ts'
 
 export class OfficeFailure extends Error {
@@ -33,4 +35,25 @@ export function safeOfficeFailure(error: unknown): OfficeFailure {
     default:
       return new OfficeFailure('host_error')
   }
+}
+
+export function wordFailure(error: unknown, dispatched = false) {
+  if (error instanceof ContextFailure || error instanceof ExecutionFailure) {
+    if (!dispatched) return error
+    return new ExecutionFailure('sync_failed', true)
+  }
+  const raw = typeof error === 'object' && error && 'code' in error ? error.code : undefined
+  const officeCode = typeof raw === 'string' && /^[a-z][a-z_0-9]*$/i.test(raw) ? raw : undefined
+  const { code } = safeOfficeFailure(error)
+  const mapped =
+    code === 'permission_denied' || code === 'busy'
+      ? code
+      : code === 'unsupported_api'
+        ? 'unsupported'
+        : code === 'stale_session'
+          ? 'stale_target'
+          : dispatched
+            ? 'sync_failed'
+            : 'host_error'
+  return new ExecutionFailure(mapped, dispatched, officeCode)
 }

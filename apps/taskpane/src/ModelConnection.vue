@@ -125,11 +125,11 @@
           <div class="field-grid">
             <label>
               {{ ui('Context token limit') }}
-              <input v-model.number="draft.connection.contextTokens" type="number" min="4096" max="2097152" required />
+              <input v-model.number="draft.connection.contextTokens" type="number" min="1" required />
             </label>
             <label>
               {{ ui('Output token limit') }}
-              <input v-model.number="draft.maxTokens" type="number" min="1" max="262144" required />
+              <input v-model.number="draft.maxTokens" type="number" min="1" required />
             </label>
             <label v-if="draft.adapter !== 'anthropic'">
               {{ ui('Temperature') }}
@@ -277,7 +277,7 @@ async function credentialFor(endpoint: EndpointProfile, entered = '') {
 function showError(cause: unknown): void {
   if (cause instanceof ProviderFailure && cause.code === 'auth') error.value = 'Enter an API key for this endpoint.'
   else if (cause instanceof Error && cause.message === 'model_token_limits')
-    error.value = 'Leave at least 2,049 tokens between the context and output limits.'
+    error.value = 'Output tokens cannot exceed the model context size.'
   else if (cause instanceof Error && cause.name === 'ContractValidationError')
     error.value = 'Check the model name, endpoint and generation settings.'
   else error.value = 'Could not save or load the connection. Check local storage in Preferences.'

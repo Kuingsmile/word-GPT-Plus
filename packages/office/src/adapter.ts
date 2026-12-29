@@ -1,5 +1,5 @@
 import type { RequirementProbe } from './capabilities.ts'
-import { createOfficeReport } from './capabilities.ts'
+import { createOfficeReport, supportsPageNumbers } from './capabilities.ts'
 import { OfficeFailure, safeOfficeFailure } from './errors.ts'
 import { lazyDocument } from './lazy-document.ts'
 import type { HostPlatform, OfficeAdapter, OfficeReport } from './types.ts'
@@ -31,7 +31,7 @@ export class ProductionOfficeAdapter implements OfficeAdapter {
       if (signal?.aborted) throw new OfficeFailure('cancelled')
       return result
     })
-    // A caller abort/timeout never releases an in-flight Office batch early.
+    // Cancelling a request never releases an in-flight Office batch early.
     this.tail = operation.then(
       () => undefined,
       () => undefined,
@@ -51,15 +51,14 @@ export class ProductionOfficeAdapter implements OfficeAdapter {
         )
         if (this.disposed || signal?.aborted) throw new OfficeFailure('cancelled')
         this.documentContext?.dispose()
-        const capabilities = structuredClone(report)
-        this.documentContext = lazyDocument(capabilities, async () => {
+        const pagesAvailable = supportsPageNumbers(report)
+        this.documentContext = lazyDocument(async () => {
           const { ProductionStructuralWordPort } = await import('./document-context.ts')
-          const port = new ProductionStructuralWordPort(
+          return new ProductionStructuralWordPort(
             (work, signal) => this.execute(work, signal),
             work => this.execute(work, undefined, true),
+            pagesAvailable,
           )
-          port.configureScopes(capabilities)
-          return port
         })
         return report
       } catch (error) {

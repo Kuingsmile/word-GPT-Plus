@@ -1,14 +1,13 @@
 import { z } from 'zod'
 
-import { agentCeilings } from './agent-contracts.ts'
 import { StoredConversationV2Schema } from './conversation-history.ts'
 import { ExecutionReceiptSchema } from './edit-execution.ts'
 import { EndpointProfileSchema } from './endpoints.ts'
+import { InsertionModeSchema } from './planning-contracts.ts'
 import { InstalledRecipePackSchema, recipeLibrary, StoredRecipeSchema } from './recipes.ts'
-import { type SessionState, SessionStateSchema } from './runs.ts'
 import { boundedText, IdSchema, parseContract, TimestampSchema, unique, VersionSchema } from './validation.ts'
 
-export const InsertionPreferenceSchema = z.enum(['replace', 'append', 'new_line', 'none'])
+export const InsertionPreferenceSchema = InsertionModeSchema.or(z.literal('none'))
 const optionalId = IdSchema.nullable()
 export const SettingsSchema = z.strictObject({
   schemaVersion: VersionSchema,
@@ -19,11 +18,12 @@ export const SettingsSchema = z.strictObject({
   replyLanguage: boundedText(128),
   insertionMode: InsertionPreferenceSchema,
   selectedProfileId: optionalId,
-  selectedRecipeId: optionalId,
-  defaultRecipeId: optionalId,
-  defaultSystemPrompt: boundedText(16384),
-  defaultUserPrompt: boundedText(16384),
-  maxIterations: z.number().int().min(1).max(100),
+  selectedRecipeId: z.preprocess(id => (id === 'builtin_draft' ? 'builtin_notes' : id), optionalId),
+  defaultRecipeId: z.preprocess(id => (id === 'builtin_draft' ? 'builtin_notes' : id), optionalId),
+  defaultSystemPrompt: z.string(),
+  defaultUserPrompt: z.string(),
+  // Accepted for older workspaces. Agent runs no longer use a step setting.
+  maxIterations: z.number().int().nonnegative().optional(),
 })
 export type Settings = z.infer<typeof SettingsSchema>
 
@@ -51,30 +51,29 @@ export const StoredProviderSchema = z.strictObject({
   endpoint: boundedText(2048).refine(safeConfigurationUrl),
   rememberKey: z.boolean().optional(),
   temperature: z.number().min(0).max(2).nullable(),
-  maxTokens: z.number().int().min(1).max(262144),
+  maxTokens: z.number().int().min(1),
   azureDeployment: EndpointProfileSchema.shape.azureDeployment,
   azureApiVersion: EndpointProfileSchema.shape.azureApiVersion,
   connection: z.strictObject({
     protocol: EndpointProfileSchema.shape.protocol,
     auth: EndpointProfileSchema.shape.auth,
-    contextTokens: z.number().int().min(4096).max(2097152),
+    contextTokens: z.number().int().positive(),
     tools: z.boolean(),
   }),
 })
 export type StoredProvider = z.infer<typeof StoredProviderSchema>
 
-export const maxStoredConversations = 100
 export const WorkspaceDataSchema = z
   .strictObject({
     schemaVersion: VersionSchema,
     kind: z.literal('workspace_data'),
     revision: z.number().int().min(0),
     settings: SettingsSchema,
-    profiles: z.array(StoredProviderSchema).max(32),
-    recipes: z.array(StoredRecipeSchema).max(200),
-    recipePacks: z.array(InstalledRecipePackSchema).max(16),
-    conversations: z.array(StoredConversationV2Schema).max(maxStoredConversations),
-    operations: z.array(ExecutionReceiptSchema).max(1000),
+    profiles: z.array(StoredProviderSchema),
+    recipes: z.array(StoredRecipeSchema),
+    recipePacks: z.array(InstalledRecipePackSchema),
+    conversations: z.array(StoredConversationV2Schema),
+    operations: z.array(ExecutionReceiptSchema),
   })
   .refine(value => {
     for (const items of [value.profiles, value.recipes, value.recipePacks, value.conversations, value.operations])
@@ -124,24 +123,11 @@ export function emptyWorkspace(): WorkspaceData {
       defaultRecipeId: null,
       defaultSystemPrompt: '',
       defaultUserPrompt: '',
-      maxIterations: agentCeilings.steps,
     },
     profiles: [],
     recipes: [],
     recipePacks: [],
     conversations: [],
     operations: [],
-  })
-}
-export function historySession(conversationId: string): SessionState {
-  // No document binding, checkpoint, active run or accepted proposal is restored from disk.
-  return parseContract(SessionStateSchema, {
-    schemaVersion: 1,
-    kind: 'session_state',
-    conversationId,
-    documentBinding: null,
-    activeRun: null,
-    proposalIds: [],
-    receiptIds: [],
   })
 }

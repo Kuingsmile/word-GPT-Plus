@@ -1,15 +1,6 @@
 <template>
   <div
-    v-show="
-      !reviewFocused &&
-      (tool ||
-        documentAvailable ||
-        scopeMode !== 'none' ||
-        selectedRecipe ||
-        sourceCount ||
-        controller.session.otherHistory ||
-        blockingReason)
-    "
+    v-show="tool || documentAvailable || selectedRecipe || sourceCount"
     class="dock-panels"
     :class="{ 'dock-tool-open': !!tool }"
   >
@@ -45,9 +36,9 @@
         <OrganizationPanel
           v-if="tool === 'organization'"
           :controller="controller"
-          :snapshot="organizationSnapshot"
+          :snapshot="controller.edits.outline"
           :busy="busy"
-          :available="proposalAvailable"
+          :available="documentAvailable"
           :language="language"
         />
         <TemplatePanel v-if="tool === 'template'" />
@@ -58,27 +49,8 @@
       {{ ui('References · {0} selected', controller.sources.selected.length) }}
       <AppIcon name="chevronRight" :size="14" />
     </button>
-    <label v-if="controller.session.otherHistory" class="history-sharing">
-      <input v-model="session.includeOtherHistory" type="checkbox" :disabled="busy" />
-      {{ ui('Include earlier messages from other providers or imports') }}
-    </label>
-    <p v-if="blockingReason" role="status" class="fine">{{ ui(blockingReason) }}</p>
-    <div
-      v-if="documentAvailable || scopeMode !== 'none' || selectedRecipe"
-      class="context-card"
-      :class="{ 'scope-only': scopeMode === 'none' && !selectedRecipe }"
-    >
-      <DocumentContext
-        v-if="documentAvailable || scopeMode !== 'none'"
-        ref="contextPanel"
-        v-model="scopeMode"
-        v-model:strategy="strategy"
-        :controller="controller"
-        :busy="busy"
-        :query="input"
-        :agent="workflow === 'agent'"
-        :allow-complete="workflow === 'ask' || workflow === 'draft'"
-      />
+    <div v-if="documentAvailable || selectedRecipe" class="context-card">
+      <DocumentContext v-if="documentAvailable" v-model="context.includeDocument" :busy="busy" />
       <div v-if="selectedRecipe" class="task-row" data-testid="selected-task">
         <div class="active-task">
           <button type="button" class="btn-sm task-chip" :disabled="busy" @click="emit('tasks')">
@@ -97,26 +69,24 @@
           </button>
         </div>
         <button
-          v-if="selectedRecipe.task.workflow === 'style'"
+          v-if="selectedRecipe.task.style"
           type="button"
           class="btn-sm"
-          :disabled="busy || !proposalAvailable"
-          @click="act(() => controller.previewSelectedStyleRecipe())"
+          :disabled="busy || !documentAvailable"
+          @click="act(() => controller.applyStyle())"
         >
-          {{ recipeText.stylePreview }}
+          {{ recipeText.applyStyles }}
         </button>
       </div>
     </div>
   </div>
 </template>
 <script setup lang="ts">
-import type { ContextScope } from '@word-gpt-plus/core'
 import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 
 import AppIcon from './AppIcon.vue'
 import type { ComposerTool } from './ComposerToolbar.vue'
 import type { ConversationController } from './conversation-controller.ts'
-import type { Workflow } from './document-pipeline.ts'
 import DocumentContext from './DocumentContext.vue'
 import { recipeMessages } from './locales/recipes.ts'
 import { sourceMessages } from './locales/sources.ts'
@@ -130,19 +100,12 @@ const TemplatePanel = defineAsyncComponent(() => import('./TemplatePanel.vue'))
 const { language, ui } = useUiLanguage()
 const { controller } = defineProps<{
   controller: ConversationController
-  input: string
-  workflow: Workflow
-  reviewFocused: boolean
   busy: boolean
-  blockingReason: string
 }>()
 const emit = defineEmits<{ tasks: []; clearTask: []; focusToolbar: [] }>()
-const scopeMode = defineModel<'none' | ContextScope['mode']>({ required: true })
-const strategy = defineModel<NonNullable<ContextScope['strategy']>>('strategy', { required: true })
 const tool = defineModel<ComposerTool>('tool', { required: true })
-const session = controller.session
-const documentAvailable = computed(() => controller.context.scopes.length > 0)
-const organizationSnapshot = computed(() => controller.edits.organizationSnapshot)
+const context = controller.context
+const documentAvailable = computed(() => !!context.port)
 const selectedRecipe = computed(() => controller.tasks.current)
 const recipeText = computed(() => recipeMessages(language.value))
 const toolTitle = computed(() => {
@@ -150,9 +113,7 @@ const toolTitle = computed(() => {
   if (tool.value === 'organization') return ui('Organization and styles')
   return sourceMessages(language.value).title
 })
-const proposalAvailable = computed(() => controller.edits.proposalAvailable)
 const sourceCount = computed(() => controller.sources.entries.length)
-const contextPanel = ref<InstanceType<typeof DocumentContext>>()
 const sourcesVisited = ref(false)
 const toolTray = ref<HTMLElement>()
 
@@ -176,6 +137,4 @@ async function act(work: () => Promise<void>): Promise<void> {
     controller.error(error)
   }
 }
-
-defineExpose({ readGroup: (group: number) => contextPanel.value?.readGroup(group) })
 </script>

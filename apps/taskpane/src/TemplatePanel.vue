@@ -1,6 +1,6 @@
 <template>
   <section class="tool-panel template-panel" data-testid="template-panel">
-    <p class="fine">{{ text.help }} {{ text.limits }}</p>
+    <p class="fine">{{ text.help }} {{ text.fileType }}</p>
     <label v-for="role in roles" :key="role">
       {{ text[role] }}
       <input type="file" accept=".docx" @change="files[role] = ($event.target as HTMLInputElement).files?.[0]" />
@@ -50,7 +50,7 @@ const options = reactive({ pageLayout: true, examples: false, overrideManual: fa
 const changes = shallowRef<ReturnType<typeof applyDocxTemplate>['changes']>()
 const result = shallowRef<Blob>()
 const busy = ref(false)
-const error = ref<'unreadable' | 'limits' | 'failed'>()
+const error = ref<'unreadable' | 'fileType' | 'failed'>()
 const errorRole = ref<Role>()
 
 watch([files, options], async (_, __, onCleanup) => {
@@ -60,9 +60,9 @@ watch([files, options], async (_, __, onCleanup) => {
   busy.value = false
   for (const role of roles) {
     const file = files[role]
-    if (file && (!/\.docx$/i.test(file.name) || file.size > 8_388_608)) {
+    if (file && !/\.docx$/i.test(file.name)) {
       errorRole.value = role
-      error.value = 'limits'
+      error.value = 'fileType'
       return
     }
   }

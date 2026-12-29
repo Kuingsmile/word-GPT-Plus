@@ -35,6 +35,11 @@ export const ConversationDiagnosticCodeSchema = z.enum([
   'length',
   'refused',
   'test_failure',
+  'host_error',
+  'busy',
+  'stale_target',
+  'pages_unavailable',
+  'sync_failed',
   'context_unavailable',
   'context_stale',
   'context_empty',
@@ -65,6 +70,7 @@ export const ConversationOutcomeSchema = z.strictObject({
   providerOrigin: boundedText(320)
     .regex(/^https?:\/\/(?:\[[a-f\d:]+\]|[a-z\d.-]+)(?::\d+)?$/)
     .optional(),
+  // Older archives can contain a summary of a proposal.
   proposal: z.literal(true).optional(),
   usage: z.strictObject({ inputTokens: CountSchema, outputTokens: CountSchema }).optional(),
 })
@@ -77,7 +83,7 @@ export const StoredConversationV2Schema = z
     origin: z.enum(['local', 'import', 'branch']),
     conversation: ConversationSchema,
     historyPolicy: z.literal('inert'),
-    outcomes: z.array(ConversationOutcomeSchema).max(200),
+    outcomes: z.array(ConversationOutcomeSchema),
   })
   .refine(value => {
     if (
@@ -88,17 +94,13 @@ export const StoredConversationV2Schema = z
       return false
     if (value.conversation.turns.some(t => t.parts.some(p => p.type === 'image_ref' || p.type === 'source_ref')))
       return false
-    if (
-      value.conversation.turns.some(
-        t =>
-          t.parts.some(p => p.type === 'tool_call') &&
-          !value.outcomes.some(o => o.assistantTurnId === t.id && o.outcome === 'tool_requests'),
-      )
-    )
+    const byId = new Map(value.conversation.turns.map(turn => [turn.id, turn]))
+    const toolTurns = new Set(value.outcomes.filter(o => o.outcome === 'tool_requests').map(o => o.assistantTurnId))
+    if (value.conversation.turns.some(t => t.parts.some(p => p.type === 'tool_call') && !toolTurns.has(t.id)))
       return false
     return value.outcomes.every(o => {
-      const assistant = value.conversation.turns.find(t => t.id === o.assistantTurnId)
-      const request = value.conversation.turns.find(t => t.id === o.requestTurnId)
+      const assistant = byId.get(o.assistantTurnId)
+      const request = byId.get(o.requestTurnId)
       return (
         assistant?.role === 'assistant' &&
         request?.role === 'user' &&
@@ -114,19 +116,12 @@ export function readableConversation(
   conversation: Conversation,
   outcomes: ConversationOutcome[],
   currentRequestId?: string,
-  destination?: string,
 ): Conversation {
   const byAssistant = new Map(outcomes.map(outcome => [outcome.assistantTurnId, outcome]))
   const attempted = new Set(outcomes.map(outcome => outcome.requestTurnId))
   const completed = new Set(outcomes.filter(o => o.outcome === 'completed').map(o => o.requestTurnId))
-  const delivered = new Set(
-    outcomes
-      .filter(o => o.outcome === 'completed' && o.profileId && o.providerOrigin === destination)
-      .flatMap(o => [o.assistantTurnId, o.requestTurnId]),
-  )
   const turns = conversation.turns
     .flatMap(t => {
-      if (destination && t.id !== currentRequestId && !delivered.has(t.id)) return []
       if (t.role === 'user' && t.id !== currentRequestId && attempted.has(t.id) && !completed.has(t.id)) return []
       const outcome = byAssistant.get(t.id)
       if (t.role === 'tool' || (outcome && outcome.outcome !== 'completed')) return []

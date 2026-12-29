@@ -1,4 +1,4 @@
-import type { EditExecutionPort, ProposalReadPort, StructuralWordPort, WordCapabilitySet } from '@word-gpt-plus/core'
+import type { EditExecutionPort, StructuralWordPort } from '@word-gpt-plus/core'
 
 export type HostPlatform = 'windows' | 'mac' | 'web' | 'unknown'
 export type OfficeFailureCode =
@@ -35,6 +35,18 @@ export interface ApiFact {
   missingMembers: string[]
   reason: 'available' | 'requirement_missing' | 'member_missing'
 }
+export interface WordCapabilitySet {
+  schemaVersion: 1
+  kind: 'word_capabilities'
+  read: boolean
+  plainTextEdits: boolean
+  richInsert: boolean
+  formatting: boolean
+  trackingMode: boolean
+  revisions: boolean
+  headersFooters: boolean
+  protectionInspection: boolean
+}
 export interface OfficeReport {
   schemaVersion: 1
   kind: 'office_diagnostics'
@@ -46,7 +58,6 @@ export interface OfficeReport {
   protection: 'none' | 'restricted' | 'unknown' | 'not_checked'
   nativeCapabilities: WordCapabilitySet
   apiFacts: ApiFact[]
-  enabledDocumentTools: readonly string[]
 }
 export interface BootstrapState {
   status: BootstrapStatus
@@ -56,7 +67,7 @@ export interface BootstrapState {
 }
 export interface OfficeAdapter {
   readonly adapterKind: 'production' | 'development'
-  readonly documentContext?: StructuralWordPort & Partial<ProposalReadPort & EditExecutionPort>
+  readonly documentContext?: StructuralWordPort & EditExecutionPort
   inspect(signal?: AbortSignal): Promise<OfficeReport>
   dispose(): void
 }

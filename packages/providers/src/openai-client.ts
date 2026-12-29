@@ -8,7 +8,6 @@ export async function openAIClient(r: ProtocolRequest): Promise<OpenAI> {
     apiKey: sdkKey,
     fetch: r.fetcher,
     maxRetries: 0,
-    timeout: 300_000,
     dangerouslyAllowBrowser: true,
     logLevel: 'off' as const,
   }

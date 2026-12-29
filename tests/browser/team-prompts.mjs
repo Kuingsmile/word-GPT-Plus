@@ -15,6 +15,7 @@ test('An author can publish a selection of tasks for another profile to review a
   await button(author, 'Tasks').click()
   for (const name of ['Find deadlines', 'Follow up', 'Personal only']) {
     await button(author, 'Create task').click()
+    assert.deepEqual(await label(author, 'Suggested workflow').locator('option').allTextContents(), ['Ask', 'Agent'])
     await label(author, 'Task name').fill(name)
     await label(author, 'Task instructions').fill(name + ' for {{party}}.')
     await label(author, 'Task prompt').fill('Review the notes for {{party}}.')

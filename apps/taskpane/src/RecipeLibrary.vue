@@ -29,10 +29,7 @@
                 chosen.provenance.basedOn.version ?? '—'
               }}
             </p>
-            <p>
-              {{ t.workflow }}: {{ t.workflows[chosen.task.workflow] }} · {{ t.context }}:
-              {{ t.contexts[chosen.task.context] }}
-            </p>
+            <p>{{ chosen.task.style ? t.localStyle : t.workflows[chosen.task.workflow] }}</p>
           </div>
         </details>
         <details class="disclosure">
@@ -66,63 +63,55 @@
         <legend>{{ t.edit }}</legend>
         <p class="fine">{{ t.localCopy }}</p>
         <label>{{ t.name }}<input v-model="editor.name" maxlength="128" :aria-label="t.name" /></label>
-        <label>{{ t.system }}<textarea v-model="editor.systemPrompt" maxlength="16384" :aria-label="t.system" /></label>
-        <label>{{ t.prompt }}<textarea v-model="editor.userPrompt" maxlength="16384" :aria-label="t.prompt" /></label>
-        <div class="field-grid">
+        <label><input v-model="localStyle" type="checkbox" />{{ t.localStyle }}</label>
+        <label v-if="localStyle">{{ t.styles }}<textarea v-model="styleJson" :aria-label="t.styles" /></label>
+        <template v-else>
           <label
-            >{{ t.workflow
-            }}<select v-model="editor.task.workflow" :aria-label="t.workflow">
+            >{{ t.workflow }}
+            <select v-model="editor.task.workflow" :aria-label="t.workflow">
               <option v-for="(label, value) in t.workflows" :key="value" :value="value">{{ label }}</option>
-            </select></label
-          >
-          <label
-            >{{ t.context
-            }}<select v-model="editor.task.context" :aria-label="t.context">
-              <option v-for="(label, value) in t.contexts" :key="value" :value="value">{{ label }}</option>
-            </select></label
-          >
-        </div>
-        <label v-if="editor.task.workflow === 'style'"
-          >{{ t.styles }}<textarea v-model="styleJson" maxlength="16384" :aria-label="t.styles" />
-        </label>
-        <p class="fine">{{ t.templates }}</p>
-        <fieldset v-for="(p, index) in editor.task.parameters" :key="index" class="parameter">
-          <legend>{{ t.parameters }} {{ index + 1 }}</legend>
-          <div class="field-grid">
-            <label
-              >{{ t.parameterId }}<input v-model="p.id" maxlength="24" :aria-label="`${t.parameterId} ${index + 1}`"
-            /></label>
-            <label
-              >{{ t.parameterLabel
-              }}<input v-model="p.label" maxlength="128" :aria-label="`${t.parameterLabel} ${index + 1}`"
-            /></label>
-            <label
-              >{{ p.label || t.parameterValue
-              }}<input v-model="p.value" maxlength="256" :aria-label="`${t.parameterValue} ${index + 1}`"
-            /></label>
-          </div>
+            </select>
+          </label>
+          <label>{{ t.system }}<textarea v-model="editor.systemPrompt" :aria-label="t.system" /></label>
+          <label>{{ t.prompt }}<textarea v-model="editor.userPrompt" :aria-label="t.prompt" /></label>
+          <p class="fine">{{ t.templates }}</p>
+          <fieldset v-for="(p, index) in editor.task.parameters" :key="index" class="parameter">
+            <legend>{{ t.parameters }} {{ index + 1 }}</legend>
+            <div class="field-grid">
+              <label
+                >{{ t.parameterId }}<input v-model="p.id" maxlength="24" :aria-label="`${t.parameterId} ${index + 1}`"
+              /></label>
+              <label
+                >{{ t.parameterLabel
+                }}<input v-model="p.label" maxlength="128" :aria-label="`${t.parameterLabel} ${index + 1}`"
+              /></label>
+              <label
+                >{{ p.label || t.parameterValue
+                }}<input v-model="p.value" :aria-label="`${t.parameterValue} ${index + 1}`"
+              /></label>
+            </div>
+            <div class="button-row">
+              <button type="button" class="btn-sm" @click="editor.task.parameters.splice(index, 1)">
+                {{ t.removeParameter }}
+              </button>
+            </div>
+          </fieldset>
           <div class="button-row">
-            <button type="button" class="btn-sm" @click="editor.task.parameters.splice(index, 1)">
-              {{ t.removeParameter }}
+            <button
+              type="button"
+              class="btn-sm"
+              @click="
+                editor.task.parameters.push({
+                  id: `parameter_${editor.task.parameters.length + 1}`,
+                  label: '',
+                  value: '',
+                })
+              "
+            >
+              {{ t.addParameter }}
             </button>
           </div>
-        </fieldset>
-        <div class="button-row">
-          <button
-            type="button"
-            class="btn-sm"
-            :disabled="editor.task.parameters.length >= 8"
-            @click="
-              editor.task.parameters.push({
-                id: `parameter_${editor.task.parameters.length + 1}`,
-                label: '',
-                value: '',
-              })
-            "
-          >
-            {{ t.addParameter }}
-          </button>
-        </div>
+        </template>
         <div class="button-row">
           <button type="button" class="btn-primary" :disabled="!editor.name.trim()" @click="save">{{ t.save }}</button
           ><button type="button" @click="editor = null">{{ t.cancel }}</button>
@@ -133,15 +122,11 @@
         <p class="fine">{{ t.teamPublish }}</p>
         <div v-if="data.recipes.length" class="card-section">
           <label>{{ t.teamName }}<input v-model.trim="publisher" maxlength="128" /></label>
-          <label>{{ t.version }}<input v-model.number="packVersion" type="number" min="1" max="1000000" /></label>
+          <label>{{ t.version }}<input v-model.number="packVersion" type="number" min="1" /></label>
           <label v-for="item in data.recipes" :key="item.id">
             <input v-model="included" type="checkbox" :value="item.id" />{{ item.name }} · r{{ item.revision }}
           </label>
-          <button
-            type="button"
-            :disabled="!publisher || !validVersion || !selectedTasks.length || selectedTasks.length > 24"
-            @click="exportTeam"
-          >
+          <button type="button" :disabled="!publisher || !validVersion || !selectedTasks.length" @click="exportTeam">
             {{ t.teamDownload }}
           </button>
         </div>
@@ -216,7 +201,6 @@ import {
   type LibraryRecipe,
   recipeAsPack,
   type RecipePack,
-  recipePackByteLimit,
   type StoredRecipe,
   teamRecipePack,
 } from '@word-gpt-plus/core'
@@ -240,15 +224,14 @@ const t = computed(() => recipeMessages(language.value))
 const selfHosted = supportsTeamPrompts(location)
 const publisher = ref('')
 const packVersion = ref(1)
-const validVersion = computed(
-  () => Number.isInteger(packVersion.value) && packVersion.value >= 1 && packVersion.value <= 1000000,
-)
+const validVersion = computed(() => Number.isSafeInteger(packVersion.value) && packVersion.value >= 1)
 const included = ref<string[]>([])
 const selectedTasks = computed(() => data.value.recipes.filter(item => included.value.includes(item.id)))
-const chosenId = ref('builtin_draft')
+const chosenId = ref('builtin_summary')
 const chosen = computed(() => library.value.find(r => r.id === chosenId.value))
 const editor = ref<StoredRecipe | null>(null),
   expectedRevision = ref<number | null>(null),
+  localStyle = ref(false),
   styleJson = ref('')
 const status = ref(''),
   busy = ref(false),
@@ -291,11 +274,12 @@ function edit(recipe?: LibraryRecipe): void {
         userPrompt: recipe?.userPrompt ?? '',
         origin: 'user',
         sourceId: recipe?.id ?? '',
-        task: structuredClone(recipe?.task ?? { workflow: 'ask', context: 'text_or_document', parameters: [] }),
+        task: structuredClone(recipe?.task ?? { workflow: 'ask', parameters: [] }),
         ...(recipe
           ? { basedOn: { id: recipe.id, revision: recipe.revision, version: recipe.provenance.version } }
           : {}),
       }
+  localStyle.value = !!editor.value.task.style
   styleJson.value = editor.value.task.style ? JSON.stringify(editor.value.task.style, null, 2) : ''
   deletion.value = null
 }
@@ -303,7 +287,7 @@ function save(): Promise<void> {
   return act(async () => {
     if (!editor.value) return
     const value = structuredClone(toRaw(editor.value))
-    if (value.task.workflow === 'style') value.task.style = JSON.parse(styleJson.value)
+    if (localStyle.value) value.task.style = JSON.parse(styleJson.value)
     else delete value.task.style
     await props.repository.saveRecipe(value, expectedRevision.value)
     chosenId.value = value.id
@@ -344,7 +328,6 @@ async function importFile(event: Event): Promise<void> {
   await act(async () => {
     candidate.value = null
     trusted.value = false
-    if (file.size > recipePackByteLimit) throw new Error('recipe_pack_size')
     const pack = decodeRecipePack(await file.text())
     const old = props.repository.data.recipePacks.find(p => p.pack.id === pack.id)
     candidate.value = { pack, expectedVersion: old?.pack.version ?? null }

@@ -16,14 +16,12 @@ const templateParts = new Set([
 // Only the destination needs to round-trip media and other unrelated parts. Never
 // resolve archive names on disk or inflate the template's attachments.
 export function unpackDocx(buffer: ArrayBuffer, input: DocxInput): Unzipped {
-  if (buffer.byteLength > 8_388_608) throw new Error('file_size')
   const names = new Set<string>()
   const expected = new Map<string, number>()
-  let expanded = 0
   const parts = unzipSync(new Uint8Array(buffer), {
     filter({ name, size, originalSize, compression }) {
       const key = name.toLowerCase()
-      if (names.size >= 1024 || names.has(key)) throw new Error('archive_size')
+      if (names.has(key)) throw new Error('duplicate_part')
       names.add(key)
       if (input === 'reference' && name !== main) return false
       if (
@@ -34,10 +32,8 @@ export function unpackDocx(buffer: ArrayBuffer, input: DocxInput): Unzipped {
       )
         throw new Error('unsupported_archive')
       if (input === 'template' && !templateParts.has(name)) return false
-      expanded += originalSize
       if (
-        expanded > 33_554_432 ||
-        (templateParts.has(name) && (!originalSize || originalSize > 2_097_152)) ||
+        (templateParts.has(name) && !originalSize) ||
         size > buffer.byteLength ||
         (compression === 0 && originalSize !== size)
       )

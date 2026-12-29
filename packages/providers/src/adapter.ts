@@ -2,8 +2,7 @@ import {
   type ContinuityPolicy,
   EndpointProfileSchema,
   GenerationConfigSchema,
-  inputUsage,
-  limits,
+  JsonObjectTextSchema,
   matchesModelJson,
   parseContract,
   ProviderCallIdSchema,
@@ -29,14 +28,14 @@ export interface ProviderOptions {
   timeoutMs?: number
   clock?: () => number
 }
-/** One endpoint/credential-owner session. Its private bounded state must be cleared on logout/reload. */
+/** One endpoint/credential-owner session. Its private state must be cleared on logout/reload. */
 export class ProductionProvider {
   readonly adapterKind = 'production' as const
   #profile: ReturnType<typeof EndpointProfileSchema.parse>
   #config: ReturnType<typeof GenerationConfigSchema.parse>
   #fetcher: typeof fetch
   #clock: () => number
-  #timeoutMs: number
+  #timeoutMs?: number
   #states: ProviderContinuity
   #active = new Set<AbortController>()
   constructor(options: ProviderOptions) {
@@ -44,9 +43,9 @@ export class ProductionProvider {
     this.#config = parseContract(GenerationConfigSchema, options.generation)
     this.#fetcher = options.fetcher
     this.#clock = options.clock ?? Date.now
-    this.#states = new ProviderContinuity(this.#clock)
-    this.#timeoutMs = options.timeoutMs ?? 90_000
-    if (!Number.isFinite(this.#timeoutMs) || this.#timeoutMs < 100 || this.#timeoutMs > 300_000)
+    this.#states = new ProviderContinuity()
+    this.#timeoutMs = options.timeoutMs
+    if (this.#timeoutMs !== undefined && (!Number.isFinite(this.#timeoutMs) || this.#timeoutMs <= 0))
       throw new ProviderFailure('invalid_request')
     const c = this.#config.capabilities
     if (isResponses(this.#profile) && c.parameters.includes('seed')) throw new ProviderFailure('unsupported')
@@ -117,14 +116,6 @@ export class ProductionProvider {
       const maxOutput = invocation.parameters.max_output_tokens ?? caps.outputTokens
       if (maxOutput > caps.outputTokens) throw new ProviderFailure('invalid_request')
       const { history, nativeCalls } = this.#states.prepare(this.#profile, invocation)
-      const body = JSON.stringify({
-        history,
-        tools: invocation.tools,
-        instructions: invocation.conversation.instructions,
-        ...(invocation.responseSchema ? { responseSchema: invocation.responseSchema } : {}),
-      })
-      if (inputUsage(body, { contextTokens: caps.contextTokens, outputTokens: maxOutput }).remainingTokens < 0)
-        throw new ProviderFailure('context_limit')
       let dispatched = false
       const fetcher: typeof fetch = async (url, init) => {
         if (dispatched || cancel.signal.aborted)
@@ -143,9 +134,7 @@ export class ProductionProvider {
         }
       }
       const pending = new Map<string, { id: string; name: string; args: string; emitted: number; nativeId?: string }>()
-      const ids = new Set(
-        invocation.conversation.turns.flatMap(t => t.parts.filter(p => p.type === 'tool_call').map(p => p.callId)),
-      )
+      const ids = new Set<string>()
       let text = '',
         refusal = false,
         finish: 'stop' | 'tool_calls' | 'length' | undefined,
@@ -161,13 +150,10 @@ export class ProductionProvider {
         }),
       )) {
         if (cancel.signal.aborted) throw new ProviderFailure('timeout')
-        if (sequence > limits.events - 8) throw new ProviderFailure('protocol')
         if (piece.type === 'text') {
-          if (finish || typeof piece.text !== 'string' || text.length + piece.text.length > limits.text)
-            throw new ProviderFailure('protocol')
+          if (finish || typeof piece.text !== 'string') throw new ProviderFailure('protocol')
           text += piece.text
-          for (let i = 0; i < piece.text.length; i += 4096)
-            yield event({ type: 'text_delta', text: piece.text.slice(i, i + 4096) })
+          if (piece.text) yield event({ type: 'text_delta', text: piece.text })
         } else if (piece.type === 'call') {
           if (!caps.tools || !invocation.tools.length || finish) throw new ProviderFailure('unsupported')
           const call = pending.get(piece.key) ?? { id: '', name: '', args: '', emitted: 0 }
@@ -181,19 +167,11 @@ export class ProductionProvider {
           if (piece.nativeId) call.nativeId = piece.nativeId
           call.name += piece.name ?? ''
           call.args += piece.args ?? ''
-          if (
-            call.name.length > 64 ||
-            call.args.length > limits.toolPayload ||
-            (pending.size >= 32 && !pending.has(piece.key))
-          )
-            throw new ProviderFailure('protocol')
           pending.set(piece.key, call)
-          if (call.id)
-            while (call.emitted < call.args.length) {
-              const delta = call.args.slice(call.emitted, call.emitted + 4096)
-              call.emitted += delta.length
-              yield event({ type: 'tool_call_delta', callId: call.id, argumentsDelta: delta })
-            }
+          if (call.id && call.emitted < call.args.length) {
+            yield event({ type: 'tool_call_delta', callId: call.id, argumentsDelta: call.args.slice(call.emitted) })
+            call.emitted = call.args.length
+          }
         } else if (piece.type === 'usage') {
           if (caps.usage) yield event({ type: 'usage', inputTokens: piece.input, outputTokens: piece.output })
         } else if (piece.type === 'refusal') refusal = true
@@ -214,8 +192,9 @@ export class ProductionProvider {
         const calls: { id: string; name: string; args: string }[] = []
         for (const call of pending.values()) {
           if (!call.id) throw new ProviderFailure('protocol')
-          const tool = invocation.tools.find(t => t.name === call.name)
-          if (!tool || !matchesModelJson(call.args, tool.inputSchema)) throw new ProviderFailure('protocol')
+          // Leave field validation to the tool so a bad argument doesn't discard the rest of the batch.
+          if (!invocation.tools.some(t => t.name === call.name) || !JsonObjectTextSchema.safeParse(call.args).success)
+            throw new ProviderFailure('protocol')
           rememberCall(nativeCalls, call.id, { name: call.name, ...(call.nativeId ? { nativeId: call.nativeId } : {}) })
           calls.push({ id: call.id, name: call.name, args: call.args })
           yield event({

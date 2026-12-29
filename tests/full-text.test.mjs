@@ -1,121 +1,107 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import {
-  contextLimits,
-  ContextScopeSchema,
-  defaultContextScope,
-  resolveDocumentContext,
-  StructuralSnapshotSchema,
-} from '../packages/core/src/document-context.ts'
-import { utf8Bytes } from '../packages/core/src/validation.ts'
-import { groupParagraphs, readCompleteText } from '../packages/office/src/full-text.ts'
+import { ExecutionFailure } from '../packages/core/src/edit-execution.ts'
+import { readFullText } from '../packages/office/src/full-text.ts'
+import { answer, messages, transport, word, workspace } from './fixtures.mjs'
 
-const scope = { ...defaultContextScope(), mode: 'document', strategy: 'complete' }
-
-function fixture(texts, outside = -1) {
-  const reads = []
-  const ranges = texts.map((text, i) => ({
+test('The body and selection load together with no paragraph window or byte cutoff', async () => {
+  const loaded = []
+  const body = Array.from({ length: 3000 }, (_, i) => `¶${i} 中文🍃` + 'x'.repeat(200)).join('\r\n')
+  const range = text => ({
     text,
-    ordinal: i,
-    load(field) {
-      assert.equal(field, 'text')
-      reads.push(i)
+    load(key) {
+      loaded.push(key)
     },
-    compareLocationWith: () => ({ value: outside === i ? 'After' : 'Inside' }),
-    expandTo: other => ({ start: i, end: other.ordinal }),
-  }))
-  const body = {
-    paragraphs: {
-      load(opts) {
-        assert.deepEqual(opts, { outlineLevel: true, $top: contextLimits.fullParagraphs + 1 })
-      },
-      items: ranges.map(range => ({ getRange: () => range })),
-    },
-  }
-  return { reads, read: () => readCompleteText(body, {}, async () => {}) }
-}
-
-test('Paragraph groups preserve empty lines, line breaks and Unicode up to the document limit', () => {
-  for (const length of [1, 7, 48, 109, 256, contextLimits.fullParagraphs]) {
-    const texts = Array.from({ length }, (_, i) => (i % 9 === 1 ? '' : '第' + (i + 1) + '段 👩‍💻\nnext'))
-    const groups = groupParagraphs(texts)
-    assert.ok(groups.length <= contextLimits.blocks)
-    assert.equal(groups.map(group => group.text).join('\n'), texts.join('\n'))
-    assert.equal(groups.at(-1).endOrdinal, texts.length - 1)
-    for (const group of groups) {
-      assert.equal(group.text, texts.slice(group.ordinal, group.endOrdinal + 1).join('\n'))
-      assert.ok(group.text.length <= contextLimits.excerpt)
-    }
-  }
-  const uneven = ['x'.repeat(4096), ...Array(47).fill('rest')]
-  assert.equal(
-    groupParagraphs(uneven)
-      .map(p => p.text)
-      .join('\n'),
-    uneven.join('\n'),
-  )
-  assert.throws(() => groupParagraphs(['  ', '']), { code: 'context_empty' })
-  for (const texts of [
-    Array(contextLimits.fullParagraphs + 1).fill('a'),
-    ['x'.repeat(contextLimits.excerpt + 1)],
-    Array(10).fill('字'.repeat(Math.ceil(contextLimits.fullBytes / 30))),
-    Array(6).fill('"'.repeat(Math.ceil(contextLimits.fullBytes / 12))),
-  ])
-    assert.throws(() => groupParagraphs(texts), { code: 'full_text_limit' })
-})
-
-test('Full reads check membership before loading text and never read past a failed batch', async () => {
-  const overflow = fixture(Array(contextLimits.fullParagraphs + 1).fill('x'))
-  await assert.rejects(overflow.read(), { code: 'full_text_limit' })
-  assert.deepEqual(overflow.reads, [])
-  const outside = fixture(Array(contextLimits.fullParagraphs).fill('x'), contextLimits.fullParagraphs - 1)
-  await assert.rejects(outside.read(), { code: 'context_stale' })
-  assert.deepEqual(outside.reads, [])
-  const huge = fixture(Array(100).fill('x'.repeat(1024)))
-  await assert.rejects(huge.read(), { code: 'full_text_limit' })
-  assert.equal(huge.reads.length, Math.ceil((contextLimits.fullBytes + 1) / 1026 / 32) * 32)
-})
-
-test('The complete strategy admits an entire ordered body or section and never silently samples it', async () => {
-  for (const override of [{ mode: 'header' }, { mode: 'selection' }, { window: 1 }, { chunk: 1 }])
-    assert.equal(ContextScopeSchema.safeParse({ ...scope, ...override }).success, false)
-  const texts = Array.from({ length: 110 }, (_, i) => (i === 54 ? '中间的关键段落' : 'Paragraph ' + (i + 1)))
-  const { scanned, passages } = await fixture(texts).read()
-  const snapshot = {
-    schemaVersion: 1,
-    kind: 'structural_snapshot',
-    id: 'context_test',
-    binding: { documentId: 'document_test', sessionId: 'session_test', revision: 1 },
-    capturedAt: new Date().toISOString(),
-    scope,
-    story: 'body',
-    version: 'sha256:' + '0'.repeat(64),
-    outline: [],
-    blocks: passages.map(p => p.block),
-    coverage: ['paragraph_text_only', 'other_stories_excluded'],
-    hasMore: false,
-    scanned,
-    batches: 6,
-    elapsedMs: 1,
-  }
-  const request = budget => resolveDocumentContext(snapshot, budget, async () => {})
-  const context = request(contextLimits.bytes)
-  assert.equal(context.sources.map(s => s.source.excerpt).join('\n'), texts.join('\n'))
-  assert.ok(context.text.includes(texts[54]))
-  assert.ok(context.text.includes(texts[109]))
-  assert.equal(request(utf8Bytes(context.text)).text, context.text)
-  assert.throws(() => request(utf8Bytes(context.text) - 1), { code: 'full_text_limit' })
-  assert.throws(() => resolveDocumentContext(snapshot, contextLimits.bytes, async () => {}, { tokenBudget: 256 }), {
-    code: 'full_text_limit',
   })
-  for (const override of [
-    { hasMore: true },
-    { scanned: 112 },
-    { coverage: [] },
-    { blocks: snapshot.blocks.slice(1) },
-    { blocks: snapshot.blocks.toReversed() },
-    { scope: { ...scope, strategy: 'overview' } },
-  ])
-    assert.equal(StructuralSnapshotSchema.safeParse({ ...snapshot, ...override }).success, false)
+  const host = {
+    body: {
+      getRange(mode) {
+        assert.equal(mode, 'Content')
+        return range(body)
+      },
+    },
+    getSelection() {
+      return range('中文🍃')
+    },
+  }
+  let syncs = 0
+  assert.deepEqual(
+    await readFullText(host, async () => {
+      syncs++
+      assert.deepEqual(loaded, ['text', 'text'])
+    }),
+    { body, selection: '中文🍃' },
+  )
+  assert.equal(syncs, 1)
+})
+
+for (const workflow of ['ask', 'agent'])
+  test(workflow + ' automatically reads the current Word text and attaches all selected references', async t => {
+    const { pane, repo } = await workspace(t)
+    const model = transport(answer('One'), answer('Two'), answer('Three'))
+    pane.setTransport(model)
+    let reads = 0
+    const body = 'long text '.repeat(100000) + 'last paragraph'
+    pane.setDocumentPort(
+      word({
+        async readContext() {
+          return ++reads === 1 ? { body, selection: 'selection one' } : { body: 'new body', selection: '' }
+        },
+      }),
+    )
+    for (let i = 1; i <= 6; i++)
+      pane.sources.paste('Source ' + i, 'reference ' + i + ' ' + 'z'.repeat(8500), i === 6 ? 'file' : 'pasted')
+    assert.equal(pane.sources.selected.length, 6)
+    await pane.send('Read this', workflow)
+    assert.equal(reads, 1)
+    const attachment = messages(model.calls[0]).at(-1)
+    assert.ok(attachment.includes(body))
+    assert.match(attachment, /Current selection\nselection one/)
+    assert.ok(attachment.includes('[S6] Source 6\nreference 6 ' + 'z'.repeat(8500)))
+    assert.equal(pane.chatView.contexts[0].sources.length, 6)
+    assert.equal(model.calls[0].tools.length > 0, workflow === 'agent')
+    pane.sources.clear()
+    await pane.send('Read again', workflow)
+    assert.deepEqual(messages(model.calls[1]), ['Read this', 'One', 'Read again', 'Current Word document\nnew body'])
+    pane.context.includeDocument = false
+    await pane.send('Plain message', workflow)
+    assert.equal(reads, 2)
+    assert.deepEqual(messages(model.calls[2]), ['Read this', 'One', 'Read again', 'Two', 'Plain message'])
+    assert.doesNotMatch(repo.exportData(), /selection one|long text|reference 6|new body/)
+  })
+
+test('A whitespace selection is distinct from an empty cursor for formatting requests', async t => {
+  const { pane } = await workspace(t)
+  const model = transport(answer())
+  pane.setTransport(model)
+  pane.setDocumentPort(
+    word({
+      async readContext() {
+        return { body: 'Intro\r\n\tEnd', selection: '\r\n\t' }
+      },
+    }),
+  )
+  await pane.send('Explain the selected spacing', 'ask')
+  assert.equal(messages(model.calls[0]).at(-1), 'Current Word document\nIntro\r\n\tEnd\n\nCurrent selection\n\r\n\t')
+})
+
+test('An empty document allows chat and a read failure reports the Office code without contacting a provider', async t => {
+  const { pane } = await workspace(t)
+  const model = transport(answer())
+  pane.setTransport(model)
+  const port = word({
+    async readContext() {
+      throw new ExecutionFailure('host_error', false, 'InvalidArgument')
+    },
+  })
+  pane.setDocumentPort(port)
+  await pane.send('New file', 'ask')
+  assert.equal(model.calls.length, 0)
+  assert.equal(pane.chatView.error.code, 'host_error')
+  assert.equal(pane.chatView.error.officeCode, 'InvalidArgument')
+  port.readContext = async () => ({ body: '', selection: '' })
+  await pane.retry()
+  assert.deepEqual(messages(model.calls[0]), ['New file', 'Current Word document\n'])
+  assert.equal(pane.chatView.phase, 'completed')
 })

@@ -21,13 +21,6 @@
             </button>
           </li>
           <li>
-            <button type="button" :disabled="busy" @click="openLocalDraft">
-              <AppIcon name="pencil" :size="16" />{{
-                ui(controller.drafts.hasLocalDraft ? 'Resume local draft' : 'Local draft')
-              }}
-            </button>
-          </li>
-          <li>
             <button type="button" :aria-pressed="tool === 'sources'" @click="openTool('sources')">
               <AppIcon name="book" :size="16" /><span>{{ sourceText.title }}</span>
               <span v-if="sourceCount" class="badge">{{ sourceCount }}</span>
@@ -53,8 +46,6 @@
         :disabled="busy"
       >
         <option value="ask">{{ ui('Ask') }}</option>
-        <option value="draft">{{ ui('Draft') }}</option>
-        <option value="propose" :disabled="!proposalAvailable">{{ ui('Propose edits') }}</option>
         <option value="agent">{{ ui('Agent') }}</option>
       </select>
     </div>
@@ -78,7 +69,7 @@
         {{ ui('Connect model') }}
       </button>
       <button
-        v-else-if="!running && !reviewing"
+        v-else-if="!stoppable"
         type="submit"
         class="round-button"
         :title="ui('Send message')"
@@ -108,18 +99,15 @@ const { controller, visible, busy } = defineProps<{
 const workflow = defineModel<Workflow>({ required: true })
 export type ComposerTool = '' | 'sources' | 'organization' | 'template'
 const tool = defineModel<ComposerTool>('tool', { required: true })
-const emit = defineEmits<{ connection: []; localDraft: []; tasks: []; stop: [] }>()
+const emit = defineEmits<{ connection: []; tasks: []; stop: [] }>()
 const running = computed(() => controller.running)
-const view = computed(() => controller.chatView)
 const connection = computed(() => controller.transport?.label ?? '')
-const reviewing = computed(() => controller.edits.reviewing)
 const sourceText = computed(() => sourceMessages(language.value))
-const proposalAvailable = computed(() => controller.edits.proposalAvailable)
 const sourceCount = computed(() => controller.sources.entries.length)
 const toolMenu = ref(false)
 const toolButton = ref<HTMLButtonElement>()
 
-const stoppable = computed(() => running.value || reviewing.value || !!view.value?.eligibleCalls)
+const stoppable = computed(() => running.value || controller.edits.applying)
 watch(
   () => visible,
   v => {
@@ -136,11 +124,6 @@ function openTool(name: ComposerTool) {
 }
 function toggleToolMenu(): void {
   toolMenu.value = !toolMenu.value
-}
-function openLocalDraft(): void {
-  toolMenu.value = false
-  tool.value = ''
-  emit('localDraft')
 }
 function closeToolMenu(event: FocusEvent): void {
   const anchor = event.currentTarget as HTMLElement

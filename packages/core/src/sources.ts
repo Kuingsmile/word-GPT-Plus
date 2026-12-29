@@ -1,10 +1,12 @@
-import { z } from 'zod'
+/** References belong to the open conversation. Attachment text stays out of stored turns. */
+export interface ReferenceSource {
+  id: string
+  title: string
+  excerpt: string
+  origin: 'pasted' | 'file'
+}
 
-import { SourceReferenceSchema } from './documents.ts'
-
-export const ReferenceEvidenceSchema = z
-  .strictObject({
-    label: z.string().regex(/^S[1-9][0-9]?$/),
-    source: SourceReferenceSchema,
-  })
-  .refine(v => v.source.origin !== 'document' && v.source.binding === undefined)
+export interface LabeledReference {
+  label: string
+  source: ReferenceSource
+}

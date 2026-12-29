@@ -6,7 +6,6 @@ import {
   CountSchema,
   IdSchema,
   JsonObjectTextSchema,
-  limits,
   ProviderCallIdSchema,
   TextSchema,
   TimestampSchema,
@@ -24,12 +23,9 @@ export const CapabilitySetSchema = z
     vision: z.boolean(),
     usage: z.boolean(),
     directBrowser: z.boolean(),
-    contextTokens: z.number().int().min(1).max(2_097_152),
-    outputTokens: z.number().int().min(1).max(262_144),
-    parameters: z
-      .array(z.enum(['temperature', 'top_p', 'max_output_tokens', 'seed']))
-      .max(4)
-      .refine(unique),
+    contextTokens: z.number().int().min(1),
+    outputTokens: z.number().int().min(1),
+    parameters: z.array(z.enum(['temperature', 'top_p', 'max_output_tokens', 'seed'])).refine(unique),
   })
   .refine(value => value.outputTokens <= value.contextTokens)
 export type CapabilitySet = z.infer<typeof CapabilitySetSchema>
@@ -50,7 +46,7 @@ export type ProviderProfile = z.infer<typeof ProviderProfileSchema>
 export const ContentPartSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('text'), text: TextSchema }),
   z.strictObject({ type: z.literal('source_ref'), sourceId: IdSchema }),
-  z.strictObject({ type: z.literal('image_ref'), assetId: IdSchema, alt: boundedText(1024) }),
+  z.strictObject({ type: z.literal('image_ref'), assetId: IdSchema, alt: z.string() }),
   z.strictObject({
     type: z.literal('tool_call'),
     callId: ProviderCallIdSchema,
@@ -74,7 +70,7 @@ export const TurnSchema = z
     sequence: CountSchema,
     createdAt: TimestampSchema,
     role: z.enum(['user', 'assistant', 'tool']),
-    parts: z.array(ContentPartSchema).min(1).max(limits.parts),
+    parts: z.array(ContentPartSchema).min(1),
   })
   .refine(value =>
     value.parts.every(part =>
@@ -94,14 +90,14 @@ export const ConversationSchema = z
     title: boundedText(256),
     createdAt: TimestampSchema,
     updatedAt: TimestampSchema,
-    instructions: boundedText(limits.instructions),
-    turns: z.array(TurnSchema).max(limits.turns),
+    instructions: TextSchema,
+    turns: z.array(TurnSchema),
     archived: z.boolean(),
   })
   .refine(value => {
     if (value.createdAt > value.updatedAt || !unique(value.turns.map(turn => turn.id))) return false
-    const calls = new Set<string>()
-    const results = new Set<string>()
+    // Tool call IDs are only unique while their results are pending. Some models reuse them on the next turn.
+    const pending = new Set<string>()
     let previousTime = value.createdAt
     for (const [index, turn] of value.turns.entries()) {
       if (
@@ -114,13 +110,10 @@ export const ConversationSchema = z
       previousTime = turn.createdAt
       for (const part of turn.parts) {
         if (part.type === 'tool_call') {
-          if (calls.has(part.callId)) return false
-          calls.add(part.callId)
+          if (pending.has(part.callId)) return false
+          pending.add(part.callId)
         }
-        if (part.type === 'tool_result') {
-          if (!calls.has(part.callId) || results.has(part.callId)) return false
-          results.add(part.callId)
-        }
+        if (part.type === 'tool_result' && !pending.delete(part.callId)) return false
       }
     }
     return true

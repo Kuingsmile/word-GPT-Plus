@@ -32,7 +32,7 @@ import type { ConversationRuntime } from '@word-gpt-plus/core'
 import { computed } from 'vue'
 
 import AppIcon from './AppIcon.vue'
-import { agentRecovery } from './locales/agent.ts'
+import { wordError } from './locales/word.ts'
 import { useUiLanguage } from './ui-language.ts'
 
 const { error, retryAvailable } = defineProps<{
@@ -42,7 +42,7 @@ const { error, retryAvailable } = defineProps<{
   busy: boolean
 }>()
 const emit = defineEmits<{ retry: []; connection: []; edit: [] }>()
-const { ui } = useUiLanguage()
+const { ui, language } = useUiLanguage()
 
 const connectionIssues = new Set([
   'authentication',
@@ -63,30 +63,14 @@ const stopped = computed(() => error.code === 'cancelled')
 const showConnection = computed(
   () => connectionIssues.has(error.code) || ['network_unknown', 'network', 'reachability'].includes(error.code),
 )
-const canRetry = computed(
-  () =>
-    retryAvailable &&
-    !connectionIssues.has(error.code) &&
-    ![
-      'refused',
-      'context_limit',
-      'full_text_limit',
-      'body_too_large',
-      'invalid_request',
-      'validation',
-      'proposal_protected',
-      'proposal_unsupported',
-      'permission_denied',
-    ].includes(error.code),
-)
+const canRetry = computed(() => retryAvailable && !connectionIssues.has(error.code))
 const recovery: Record<string, string> = {
-  ...agentRecovery,
   auth: 'The provider rejected the API key. Check your saved connection.',
   authentication: 'The provider rejected the API key. Check your saved connection.',
   forbidden: 'This key does not have access to the selected model or deployment.',
   quota: 'Check provider billing or quota before retrying.',
   rate_limited: 'The provider is limiting requests. Wait a moment before retrying.',
-  context_limit: 'This chat is too long for the model. Start a new chat or branch from an earlier reply.',
+  context_limit: 'This request exceeds the model’s context window. Remove attachments or choose a larger model.',
   timeout: 'The request timed out. The provider may still charge for it.',
   network_unknown: 'Could not reach the provider. Check the address, network and browser access settings.',
   network: 'Could not reach the provider. Check the address, network and browser access settings.',
@@ -105,25 +89,25 @@ const recovery: Record<string, string> = {
   protocol: 'The response was incomplete or unreadable. Check the selected API type.',
   length: 'Output reached the configured limit. Review the partial text before retrying.',
   cancelled: 'Stopped locally. The provider may already have processed or billed the request.',
-  context_unavailable: 'Connect to Word and allow the chosen excerpts. This story may require a newer Word API.',
-  context_empty: 'No text was available in this range. Select a shorter passage or another section.',
-  full_text_limit: 'The full text does not fit this request. Choose a section, use excerpts or start a new chat.',
-  context_stale: 'The Word selection or text changed. Preview it again before sharing.',
-  grounding_failed: 'Source IDs or quotations could not be verified. Review the sources and try again.',
   refused: 'The provider refused the request. Revise the prompt before trying again.',
-  proposal_invalid: 'The model returned an invalid edit. Ask for a smaller, more specific change.',
-  proposal_stale: 'The Word selection or text changed. Preview it again before sharing.',
-  proposal_conflict: 'Changes overlap or conflict. Request separate, disjoint changes.',
-  proposal_ambiguous: 'Repeated targets could not be distinguished. Select a smaller scope and generate again.',
-  proposal_protected: 'This scope contains protected or unsupported rich content. Select a plain text scope.',
-  proposal_unsupported:
-    'This operation is unavailable for the chosen scope or host. Choose supported content and read a fresh scope.',
-  body_too_large: 'The response exceeded the size limit. Ask for a shorter answer.',
   invalid_request: 'The provider could not accept this request. Shorten the prompt or check model settings.',
   validation: 'The provider could not accept this request. Shorten the prompt or check model settings.',
-  permission_denied: 'Review the current permissions before continuing.',
+  agent_invalid_call: 'The model requested an invalid tool call.',
 }
-const message = computed(
-  () => recovery[error.code] ?? 'The request stopped. Check your prompt and connection before trying again.',
-)
+const message = computed(() => {
+  switch (error.code) {
+    case 'context_unavailable':
+    case 'context_empty':
+    case 'context_stale':
+    case 'stale_target':
+    case 'sync_failed':
+    case 'busy':
+    case 'pages_unavailable':
+    case 'permission_denied':
+    case 'host_error':
+      return wordError(language.value, error.code, error.officeCode)
+    default:
+      return recovery[error.code] ?? 'The request stopped. Check your prompt and connection before trying again.'
+  }
+})
 </script>

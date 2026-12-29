@@ -6,7 +6,6 @@
     v-model="input"
     class="composer-input"
     :placeholder="placeholder"
-    :maxlength="limits.text"
     rows="1"
     @keydown="keydown"
     @input="emit('edit')"
@@ -16,7 +15,6 @@
 </template>
 
 <script setup lang="ts">
-import { limits } from '@word-gpt-plus/core'
 import { nextTick, ref, watch } from 'vue'
 
 import { useUiLanguage } from './ui-language.ts'

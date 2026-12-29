@@ -1,7 +1,7 @@
 import type { ContentPart } from './conversations.ts'
 import { matchesModelJson, type ProviderInvocation } from './provider-io.ts'
 import { type RunEvent, RunSequence } from './runs.ts'
-import { limits } from './validation.ts'
+import { JsonObjectTextSchema } from './validation.ts'
 
 type TerminalEvent = Extract<RunEvent, { type: 'completed' | 'failed' | 'cancelled' | 'refused' }>
 /** Application-side validation also protects injected transports and detects truncated replies. */
@@ -21,15 +21,12 @@ export class GenerationResult {
   accept(incoming: RunEvent): void {
     const event = this.cursor.accept(incoming)
     if (event.type === 'text_delta') {
-      if (this.text.length + event.text.length > limits.text) throw new Error('protocol')
       this.text += event.text
     } else if (event.type === 'tool_call_delta') {
       const previous = this.calls.get(event.callId) ?? { name: '', args: '' }
       if (event.name && previous.name && event.name !== previous.name) throw new Error('protocol')
       previous.name = event.name ?? previous.name
       previous.args += event.argumentsDelta
-      if (previous.args.length > limits.toolPayload || (!this.calls.has(event.callId) && this.calls.size >= 32))
-        throw new Error('protocol')
       this.calls.set(event.callId, previous)
     } else if (event.type === 'provider_state') {
       if (this.stateId) throw new Error('protocol')
@@ -50,12 +47,9 @@ export class GenerationResult {
     if (terminal.type !== 'completed' || terminal.finishReason === 'length') return { terminal, parts }
     if (!this.text && !this.calls.size) throw new Error('protocol')
     if (this.calls.size > 0 !== (terminal.finishReason === 'tool_calls')) throw new Error('protocol')
-    const oldIds = new Set(
-      this.input.conversation.turns.flatMap(t => t.parts.flatMap(p => (p.type === 'tool_call' ? [p.callId] : []))),
-    )
     for (const [callId, call] of this.calls) {
-      const tool = this.input.tools.find(t => t.name === call.name)
-      if (!tool || oldIds.has(callId) || !matchesModelJson(call.args, tool.inputSchema)) throw new Error('protocol')
+      if (!this.input.tools.some(t => t.name === call.name) || !JsonObjectTextSchema.safeParse(call.args).success)
+        throw new Error('protocol')
       parts.push({ type: 'tool_call', callId, name: call.name, argumentsJson: call.args })
     }
     if (

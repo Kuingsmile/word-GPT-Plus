@@ -1,25 +1,26 @@
-import { type ContentPart, type EndpointProfile, type ProviderInvocation, utf8Bytes } from '@word-gpt-plus/core'
+import type { ContentPart, EndpointProfile, ProviderInvocation, Turn } from '@word-gpt-plus/core'
 
-import { jsonCopy, type NativeCalls, ProviderFailure, translateTurns } from './shared.ts'
+import { type NativeCalls, ProviderFailure, translateTurns } from './shared.ts'
 
 interface State {
   conversationId: string
   instructions: string
-  prefix: string
-  turns: number
+  prefix: Pick<Turn, 'role' | 'parts'>[]
   history: unknown[]
-  parts: ContentPart[]
   nativeCalls: NativeCalls
-  expires: number
 }
 
-/** Native provider fields never enter a saved conversation. A continuation must match the entire prior turn prefix. */
+// Content parts contain only primitive fields. Compare them directly without serializing the document again.
+function sameParts(expected: ContentPart[], actual: Record<string, unknown>[]) {
+  return (
+    expected.length === actual.length &&
+    expected.every((part, i) => Object.entries(part).every(([key, value]) => actual[i]![key] === value))
+  )
+}
+
+/** Retain native SDK history only for the corresponding messages in this session. */
 export class ProviderContinuity {
-  private readonly entries = new Map<string, State & { bytes: number }>()
-  private readonly clock: () => number
-  constructor(clock: () => number) {
-    this.clock = clock
-  }
+  private readonly entries = new Map<string, State>()
   clear(): void {
     this.entries.clear()
   }
@@ -27,10 +28,7 @@ export class ProviderContinuity {
     this.entries.delete(id)
   }
   available(id: string): boolean {
-    const entry = this.entries.get(id)
-    if (entry && entry.expires > this.clock()) return true
-    this.release(id)
-    return false
+    return this.entries.has(id)
   }
   prepare(profile: EndpointProfile, input: ProviderInvocation): { history: unknown[]; nativeCalls: NativeCalls } {
     const { conversation, stateId } = input
@@ -40,20 +38,18 @@ export class ProviderContinuity {
       const nativeCalls: NativeCalls = {}
       return { history: translateTurns(profile, turns, nativeCalls), nativeCalls }
     }
-    const state = this.available(stateId) ? this.entries.get(stateId) : undefined
+    const state = this.entries.get(stateId)
     if (
       !state ||
       state.conversationId !== conversation.id ||
       state.instructions !== conversation.instructions ||
-      state.prefix !== JSON.stringify(turns.slice(0, state.turns)) ||
-      turns[state.turns]?.role !== 'assistant' ||
-      JSON.stringify(turns[state.turns]?.parts) !== JSON.stringify(state.parts)
+      !state.prefix.every(({ role, parts }, i) => turns[i]?.role === role && sameParts(parts, turns[i]!.parts))
     )
       throw new ProviderFailure('invalid_request')
-    const nativeCalls = jsonCopy(state.nativeCalls)
+    const nativeCalls = { ...state.nativeCalls }
     return {
       nativeCalls,
-      history: [...state.history, ...translateTurns(profile, turns.slice(state.turns + 1), nativeCalls)],
+      history: [...state.history, ...translateTurns(profile, turns.slice(state.prefix.length), nativeCalls)],
     }
   }
   remember(
@@ -65,34 +61,16 @@ export class ProviderContinuity {
   ): string | undefined {
     if (!output.length) throw new ProviderFailure('protocol')
     const { conversation } = input
-    const now = this.clock()
     const state: State = {
       conversationId: conversation.id,
       instructions: conversation.instructions,
-      turns: conversation.turns.length,
-      prefix: JSON.stringify(conversation.turns),
-      history: jsonCopy([...history, ...output]),
-      parts,
+      prefix: [...conversation.turns, { role: 'assistant', parts }],
+      history: [...history, ...output],
       nativeCalls,
-      expires: now + 900_000,
     }
-    const bytes = utf8Bytes(JSON.stringify(state))
-    if (bytes > 2_097_152) {
-      if (parts.some(part => part.type === 'tool_call')) throw new ProviderFailure('context_limit')
-      return undefined
-    }
-    let total = bytes
-    for (const [id, prior] of this.entries) {
-      if (prior.expires <= now || id === input.stateId) this.release(id)
-      else total += prior.bytes
-    }
-    for (const [id, oldest] of this.entries) {
-      if (this.entries.size < 8 && total <= 4_194_304) break
-      total -= oldest.bytes
-      this.release(id)
-    }
+    if (input.stateId) this.release(input.stateId)
     const id = 'state_' + crypto.randomUUID().replaceAll('-', '')
-    this.entries.set(id, { ...state, bytes })
+    this.entries.set(id, state)
     return id
   }
 }

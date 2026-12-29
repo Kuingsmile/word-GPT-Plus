@@ -1,5 +1,4 @@
 import {
-  DraftDocumentSchema,
   imageBytesForBase64Api,
   imageDimensions,
   type RichContent,
@@ -37,7 +36,7 @@ const relationship = (id: string, type: string, target: string, external = false
 
 /** Only validated NEW content is serialized. Existing Word XML is never an input. */
 export function newContentParts(input: RichContent, layout?: StandaloneLayout): WordPart[] {
-  const content = (layout ? DraftDocumentSchema : RichContentSchema).parse(input),
+  const content = RichContentSchema.parse(input),
     links = new Map<string, string>()
   const images: { id: string; target: string; mime: string; data: string }[] = []
   const runXml = (run: RichRun) => {

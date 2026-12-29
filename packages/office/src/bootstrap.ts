@@ -114,8 +114,7 @@ export class OfficeBootstrap {
       // Keep the adapter's queue through retry; abort cannot release an actual Office batch early.
       const report = await untilAbort(this.adapter.inspect(abort.signal), abort.signal)
       if (generation !== this.generation || this.disposed) return
-      if (report.source !== 'production' || report.host !== 'Word' || report.enabledDocumentTools.length > 0)
-        throw new OfficeFailure('invalid_configuration')
+      if (report.source !== 'production' || report.host !== 'Word') throw new OfficeFailure('invalid_configuration')
       this.update({
         status: report.coreReady ? 'ready' : 'unsupported_capability',
         phase: 'none',

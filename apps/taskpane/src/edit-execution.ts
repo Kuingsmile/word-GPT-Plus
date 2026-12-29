@@ -1,188 +1,136 @@
 import {
-  type ExecutionAuthority,
+  type Cancellation,
+  ContentConversionFailure,
+  ContextFailure,
+  type DirectReceipt,
   ExecutionFailure,
-  type ExecutionReceipt,
-  GuardedEditExecutor,
-  type PlanningSnapshot,
-  type ProposalReview,
+  organizationEdits,
+  type OrganizationRequest,
+  type StructuralSnapshot,
+  toolResult,
+  type WordEdit,
 } from '@word-gpt-plus/core'
 
-import { newId, proposalFingerprint } from './document-pipeline.ts'
-import type { EditReviewSession, PaneWordPort } from './edit-review.ts'
-import { reviewMessages } from './locales/review.ts'
+import type { ConversationController } from './conversation-controller.ts'
+import { newId, type PaneWordPort } from './document-pipeline.ts'
 
-const historyLimit = 32
+type Owner = Pick<ConversationController, 'context' | 'runtime' | 'repository' | 'running' | 'message'>
 
-/** Scope write access to one Apply, recovery or revision action. No session-wide write grant. */
+/** Word owns undo. A local receipt describes the result, never an instruction to replay a write. */
 export class EditExecution {
-  private executor: GuardedEditExecutor | null = null
   private cancellation: AbortController | null = null
-  private activeEpoch: number | null = null
-  private retained: string[] = []
-  receipt: ExecutionReceipt | null = null
-  epoch = 0
-  constructor(
-    private readonly session: EditReviewSession,
-    private readonly afterEdit: () => void,
-  ) {}
-  get applying() {
-    return this.cancellation !== null
-  }
-  get available() {
-    return this.supported && this.session.repository.mode === 'persistent'
-  }
-  get supported() {
-    return !!this.executor
-  }
-  private get reviewText() {
-    return reviewMessages(this.session.repository.settings.language)
-  }
-  canRecover(id: string) {
-    return this.retained.includes(id) && !!this.executor?.canRecover(id)
-  }
-  hasNewerEdits(id: string) {
-    return this.retained.includes(id) && !!this.executor?.hasNewerEdits(id)
-  }
-  history(operations: readonly ExecutionReceipt[]) {
-    const conversationId = this.session.runtime?.conversationId
-    const previous = operations.filter(r => r.conversationId === conversationId && r.id !== this.receipt?.id)
-    // Inverse receipts must not push still-live actions out of reach.
-    return previous.filter((r, i) => i >= previous.length - historyLimit || this.retained.includes(r.id)).reverse()
-  }
-  canReviewRevisions(id: string) {
-    return this.retained.includes(id) && !!this.executor?.revisions(id).length
-  }
-  showRevisions(receipt: ExecutionReceipt) {
-    if (
-      this.applying ||
-      this.session.agentBusy ||
-      this.session.runtime?.activeRunId ||
-      receipt.conversationId !== this.session.runtime?.conversationId ||
-      !this.canReviewRevisions(receipt.id)
-    )
-      throw new ExecutionFailure('recovery_unavailable')
-    this.receipt = receipt
-  }
-  get nativeRevisions() {
-    return this.receipt && this.retained.includes(this.receipt.id)
-      ? (this.executor?.revisions(this.receipt.id) ?? [])
-      : []
-  }
-  setPort(port: PaneWordPort | null) {
-    this.executor =
-      port?.withExecution && port.withRecovery && (!port.features || port.features.includes('execution'))
-        ? new GuardedEditExecutor(
-            {
-              withExecution: (plan, snapshot, guard, work) => port.withExecution!(plan, snapshot, guard, work),
-              withRecovery: (session, guard, work) => port.withRecovery!(session, guard, work),
-              releaseSession: session => port.releaseSession?.(session),
-            },
-            {
-              hash: proposalFingerprint,
-              id: () => newId('receipt'),
-              clock: () => new Date().toISOString(),
-              save: receipt => this.session.repository.saveExecutionReceipt(receipt),
-              yieldBetweenOperations: () => new Promise(resolve => setTimeout(resolve, 0)),
-              changed: receipt => {
-                if (this.activeEpoch === this.epoch && this.session.runtime?.conversationId === receipt.conversationId)
-                  this.receipt = receipt
-              },
-            },
-          )
-        : null
-  }
+  private agentWriting = false
+  receipt: DirectReceipt | null = null
+  outline: StructuralSnapshot | null = null
+  constructor(private readonly owner: Owner) {}
 
+  get applying() {
+    return this.agentWriting || this.cancellation !== null
+  }
   cancel() {
     this.cancellation?.abort()
   }
-  revoke() {
-    this.epoch++
+  clearOutline() {
+    if (this.outline) this.owner.context.port?.releaseTargets()
+    this.outline = null
+  }
+  reset() {
     this.cancel()
-    this.executor?.forgetActions()
-    this.retained = []
+    this.clearOutline()
+    this.receipt = null
   }
-  async apply(review: ProposalReview, snapshot: PlanningSnapshot) {
-    return this.run(review.view.plan.proposal.conversationId, (executor, authority) =>
-      executor.apply(review, snapshot, authority),
-    )
-  }
-  async recover(receipt: ExecutionReceipt) {
-    if (!this.canRecover(receipt.id) || this.session.agentBusy) throw new ExecutionFailure('recovery_unavailable')
-    await this.run(receipt.conversationId, (executor, authority) => executor.inverse(receipt.id, authority))
-  }
-  async reviewNativeRevisions(action: 'accept' | 'reject') {
-    const receipt = this.receipt
-    if (!receipt || !this.nativeRevisions.length || this.session.agentBusy)
-      throw new ExecutionFailure('recovery_unavailable')
-    await this.run(receipt.conversationId, (executor, authority) =>
-      executor.reviewRevisions(receipt.id, action, authority),
-    )
-  }
-  async navigateNativeRevision(changeId: string, index: number) {
-    if (!this.executor || !this.receipt || !this.nativeRevisions.length || this.applying || this.session.agentBusy)
-      throw new ExecutionFailure('recovery_unavailable')
-    await this.executor.navigateRevision(
-      this.receipt.id,
-      changeId,
-      index,
-      this.authority(this.receipt.conversationId, new AbortController()),
-    )
-  }
-  private authority(conversationId: string, cancellation: AbortController): ExecutionAuthority {
-    const epoch = this.epoch
-    const agent = this.session.agentBusy ? this.session.agent.run : null
-    return {
-      signal: cancellation.signal,
-      permitted: () => this.available && (!agent || agent.writeAllowed),
-      current: () =>
-        epoch === this.epoch &&
-        this.session.runtime?.conversationId === conversationId &&
-        !this.session.runtime.activeRunId,
-    }
-  }
-  private async run(
-    conversationId: string,
-    work: (executor: GuardedEditExecutor, authority: ExecutionAuthority) => Promise<ExecutionReceipt>,
-  ) {
-    if (!this.executor || !this.available || this.applying || this.session.runtime?.activeRunId)
-      throw new ExecutionFailure('permission_denied')
-    const cancellation = new AbortController()
-    const authority = this.authority(conversationId, cancellation)
-    this.activeEpoch = this.epoch
-    this.cancellation = cancellation
+
+  private async local(work: (port: PaneWordPort, signal: Cancellation) => Promise<void>) {
+    if (this.applying || this.owner.running) throw new Error('run_active')
+    const { port } = this.owner.context
+    if (!port) throw new ExecutionFailure('unsupported')
+    this.cancellation = new AbortController()
+    this.owner.message = ''
     try {
-      const receipt = await work(this.executor, authority)
-      if (!authority.current()) throw new ExecutionFailure('stale_target')
-      this.receipt = receipt
-      if (receipt.parentReceiptId) this.retained = this.retained.filter(id => id !== receipt.parentReceiptId)
-      if (this.executor.canRecover(receipt.id) || this.executor.revisions(receipt.id).length) {
-        this.retained = [...this.retained, receipt.id]
-        if (this.retained.length > historyLimit) this.executor.forgetAction(this.retained.shift()!)
-      }
-      this.session.message =
-        receipt.code === 'ok' || receipt.code === 'unchanged'
-          ? this.reviewText.settled
-          : this.reviewText.codes[receipt.code]
-      return receipt
+      await work(port, this.cancellation.signal)
     } finally {
       this.cancellation = null
-      this.activeEpoch = null
-      if (authority.current()) this.afterEdit()
     }
   }
-}
-
-export function receiptOutcome(receipt: ExecutionReceipt) {
-  return receipt.code === 'ok' || receipt.code === 'unchanged' ? 'ok' : 'failed'
-}
-export function receiptResult(receipt: ExecutionReceipt) {
-  return {
-    receiptId: receipt.id,
-    proposalId: receipt.proposalId,
-    version: receipt.proposalVersion,
-    outcome: receipt.outcome,
-    code: receipt.code,
-    operations: receipt.operations.map(({ changeId, status, code }) => ({ changeId, status, code })),
-    requiresFreshRead: true,
+  readOutline() {
+    return this.local(async (port, signal) => {
+      this.clearOutline()
+      this.outline = await port.read({ scope: 'document' }, signal)
+    })
+  }
+  navigate(id: string) {
+    return this.local((port, signal) => port.navigate(id, signal))
+  }
+  organize(request: OrganizationRequest) {
+    return this.local(async (port, signal) => {
+      if ('recipe' in request && !this.outline) this.outline = await port.read({ scope: 'document' }, signal)
+      const edits = organizationEdits(this.outline, request)
+      if (!edits.length) throw new ExecutionFailure('unchanged')
+      await this.write(port, edits, signal)
+      if ('moveAfter' in request || 'cellText' in request) this.clearOutline()
+    })
+  }
+  insert(edit: Extract<WordEdit, { kind: 'insert_content' }>) {
+    return this.local(async (port, signal) => {
+      await this.write(port, [edit], signal)
+      this.clearOutline()
+    })
+  }
+  async forAgent(edit: WordEdit, signal: Cancellation) {
+    const { port } = this.owner.context
+    if (!port) throw new ExecutionFailure('unsupported')
+    if (this.applying) throw new ExecutionFailure('busy')
+    this.agentWriting = true
+    try {
+      const { outcome, code, count, officeCode } = await this.write(port, [edit], signal)
+      return toolResult(
+        { outcome, code, count, ...(officeCode ? { officeCode } : {}) },
+        outcome === 'completed' || outcome === 'noop' ? 'ok' : 'failed',
+      )
+    } finally {
+      this.agentWriting = false
+    }
+  }
+  private async write(port: PaneWordPort, edits: WordEdit[], signal: Cancellation) {
+    const conversationId = this.owner.runtime?.conversationId
+    const receipt: DirectReceipt = {
+      schemaVersion: 2,
+      kind: 'edit_execution_receipt',
+      id: newId('edit'),
+      conversationId: conversationId ?? 'local',
+      at: new Date().toISOString(),
+      action: edits[0]!.kind,
+      outcome: 'noop',
+      count: 0,
+      code: 'unchanged',
+    }
+    try {
+      for (const edit of edits) {
+        if (signal.aborted) throw new ExecutionFailure('cancelled')
+        receipt.count += await port.apply(edit, signal)
+      }
+      if (receipt.count) {
+        receipt.outcome = 'completed'
+        receipt.code = 'ok'
+      }
+    } catch (error) {
+      const failure =
+        error instanceof ContentConversionFailure
+          ? new ExecutionFailure('invalid_content')
+          : error instanceof ExecutionFailure
+            ? error
+            : new ExecutionFailure(
+                error instanceof ContextFailure && error.code === 'cancelled' ? 'cancelled' : 'host_error',
+              )
+      receipt.code = failure.code
+      receipt.outcome = failure.dispatched ? 'unknown' : failure.code === 'cancelled' ? 'cancelled' : 'failed'
+      if (failure.officeCode) receipt.officeCode = failure.officeCode
+    }
+    this.receipt = receipt
+    if (conversationId) {
+      // Persistence can fail independently of Word. Keep the successful result and let the storage banner report it.
+      await this.owner.repository.saveExecutionReceipt(receipt).catch(() => undefined)
+    }
+    return receipt
   }
 }

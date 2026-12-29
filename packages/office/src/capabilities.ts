@@ -1,40 +1,10 @@
-import type { ContextScope, WordFeature } from '@word-gpt-plus/core'
-
 import type { ApiFact, HostPlatform, OfficeReport } from './types.ts'
 import { emptyNativeCapabilities } from './types.ts'
 
 export const plannedWordApiMinimum = '1.3'
 
-export function documentAccess(report: OfficeReport) {
-  const available = (id: string) => report.apiFacts.some(fact => fact.id === id && fact.available)
-  const supportedScopes: ContextScope['mode'][] = []
-  if (available('C21') && report.nativeCapabilities.read) {
-    supportedScopes.push('selection', 'document')
-    if (available('C22')) supportedScopes.push('section')
-    if (available('C10') && available('C22')) supportedScopes.push('header', 'footer')
-    if (available('C16') && available('C23')) supportedScopes.push('footnote', 'endnote')
-  }
-  const planningAvailable =
-    report.access === 'read_write' &&
-    report.protection !== 'restricted' &&
-    supportedScopes.length > 0 &&
-    (report.nativeCapabilities.plainTextEdits || report.nativeCapabilities.formatting)
-  const features: WordFeature[] = []
-  if (available('C32') && (report.platform === 'windows' || report.platform === 'mac')) features.push('pages')
-  if (available('C29')) features.push('properties')
-  if (available('C30')) features.push('comments')
-  if (available('C28')) features.push('cell')
-  if (available('C25') && report.nativeCapabilities.richInsert) features.push('insertion')
-  if (available('C26') && report.nativeCapabilities.formatting) features.push('organization')
-  if (
-    planningAvailable &&
-    (report.platform === 'windows' || report.platform === 'mac') &&
-    report.protection === 'none' &&
-    report.nativeCapabilities.protectionInspection &&
-    ['C11', 'C13', 'C14', 'C24'].every(available)
-  )
-    features.push('execution')
-  return { supportedScopes, planningAvailable, features }
+export function supportsPageNumbers(report: OfficeReport): boolean {
+  return report.apiFacts.some(fact => fact.id === 'C32' && fact.available)
 }
 export const primitiveRegistry = [
   {
@@ -72,7 +42,7 @@ export const primitiveRegistry = [
   },
   {
     id: 'C27',
-    label: 'Guarded paragraph moves',
+    label: 'Paragraph moves',
     set: 'WordApi',
     minimum: '1.3',
     core: false,
@@ -80,53 +50,40 @@ export const primitiveRegistry = [
   },
   {
     id: 'C26',
-    label: 'Scoped organization',
-    set: 'WordApi',
-    minimum: '1.6',
-    core: false,
-    members: [
-      'Paragraph.style',
-      'Paragraph.leftIndent',
-      'Paragraph.firstLineIndent',
-      'Paragraph.getPreviousOrNullObject()',
-      'ListItem.level',
-      'List.id',
-      'Style.type',
-      'Table.styleBuiltIn',
-      'Document.getStyles()',
-      'StyleCollection.getByNameOrNullObject()',
-    ],
-  },
-  {
-    id: 'C25',
-    label: 'Guarded new content boundaries',
+    label: 'Paragraph and table styles',
     set: 'WordApi',
     minimum: '1.3',
     core: false,
-    members: ['Paragraph.getPreviousOrNullObject()', 'Range.insertOoxml()', 'Range.insertParagraph()'],
+    members: [
+      'Paragraph.style',
+      'Paragraph.styleBuiltIn',
+      'Paragraph.leftIndent',
+      'Paragraph.firstLineIndent',
+      'ListItem.level',
+      'List.id',
+      'Table.styleBuiltIn',
+    ],
   },
   {
     id: 'C24',
-    label: 'Guarded text execution',
+    label: 'Text editing',
     set: 'WordApi',
-    minimum: '1.6',
+    minimum: '1.3',
     core: false,
-    members: ['Range.expandTo()', 'Range.delete()', 'Range.parentContentControlOrNullObject'],
+    members: ['Range.expandTo()', 'Range.delete()', 'Range.insertText()'],
   },
   {
     id: 'C21',
-    label: 'Bounded structural reads',
+    label: 'Structural reads',
     set: 'WordApi',
     minimum: '1.3',
     core: false,
     members: [
       'Body.type',
       'Body.getRange()',
-      'Body.parentBodyOrNullObject',
       'Paragraph.outlineLevel',
       'Paragraph.leftIndent',
       'Paragraph.firstLineIndent',
-      'Paragraph.getNextOrNullObject()',
       'Paragraph.listItemOrNullObject',
       'Paragraph.listOrNullObject',
       'Paragraph.tableNestingLevel',
@@ -143,22 +100,15 @@ export const primitiveRegistry = [
   },
   {
     id: 'C22',
-    label: 'Bounded section traversal',
+    label: 'Section traversal',
     set: 'WordApi',
     minimum: '1.3',
     core: false,
-    members: [
-      'Document.sections',
-      'Section.body',
-      'SectionCollection.load()',
-      'SectionCollection.items',
-      'Section.getNextOrNullObject()',
-      'SectionCollection.getFirstOrNullObject()',
-    ],
+    members: ['Document.sections', 'Section.body', 'SectionCollection.load()', 'SectionCollection.items'],
   },
   {
     id: 'C23',
-    label: 'Bounded note traversal',
+    label: 'Note traversal',
     set: 'WordApi',
     minimum: '1.5',
     core: false,
@@ -170,16 +120,15 @@ export const primitiveRegistry = [
     set: 'WordApi',
     minimum: '1.1',
     core: true,
-    members: ['Document.body', 'Document.getSelection()', 'Body.paragraphs', 'Range.text'],
+    members: ['Document.body', 'Document.getSelection()', 'Body.getRange()', 'Range.text', 'Range.load()'],
   },
   {
     id: 'C04',
     label: 'Exact ranges and navigation',
     set: 'WordApi',
     minimum: '1.3',
-    core: true,
+    core: false,
     members: [
-      'Body.search()',
       'Range.search()',
       'Range.getRange()',
       'Paragraph.getRange()',
@@ -192,21 +141,15 @@ export const primitiveRegistry = [
     label: 'Text and styles',
     set: 'WordApi',
     minimum: '1.3',
-    core: true,
-    members: [
-      'Range.insertText()',
-      'Range.insertParagraph()',
-      'Range.insertBreak()',
-      'Range.font',
-      'Paragraph.styleBuiltIn',
-    ],
+    core: false,
+    members: ['Range.insertText()', 'Range.insertParagraph()', 'Range.insertBreak()', 'Paragraph.styleBuiltIn'],
   },
   {
     id: 'C06',
     label: 'Native lists',
     set: 'WordApi',
     minimum: '1.3',
-    core: true,
+    core: false,
     members: [
       'Paragraph.startNewList()',
       'Paragraph.attachToList()',
@@ -220,24 +163,16 @@ export const primitiveRegistry = [
     label: 'Simple tables',
     set: 'WordApi',
     minimum: '1.3',
-    core: true,
-    members: ['Body.insertTable()', 'Range.insertTable()', 'Table.rows', 'TableRow.cells'],
+    core: false,
+    members: ['Body.tables', 'Table.values', 'Table.getCell()'],
   },
   {
     id: 'C08',
     label: 'Rich content primitives',
     set: 'WordApi',
     minimum: '1.1',
-    core: true,
-    members: ['Range.insertHtml()', 'Range.insertOoxml()', 'Range.getHtml()', 'Range.getOoxml()'],
-  },
-  {
-    id: 'C09',
-    label: 'Inline images',
-    set: 'WordApi',
-    minimum: '1.2',
-    core: true,
-    members: ['Range.insertInlinePictureFromBase64()', 'Body.inlinePictures'],
+    core: false,
+    members: ['Range.insertOoxml()', 'Range.getOoxml()'],
   },
   {
     id: 'C10',
@@ -273,22 +208,6 @@ export const primitiveRegistry = [
       'TrackedChange.text',
       'TrackedChange.type',
     ],
-  },
-  {
-    id: 'C13',
-    label: 'Rich annotation inspection',
-    set: 'WordApi',
-    minimum: '1.4',
-    core: false,
-    members: ['Range.fields', 'Range.getComments()', 'Range.getBookmarks()', 'Range.getReviewedText()'],
-  },
-  {
-    id: 'C14',
-    label: 'Session-local paragraph IDs',
-    set: 'WordApi',
-    minimum: '1.6',
-    core: false,
-    members: ['Paragraph.uniqueLocalId', 'Document.getParagraphByUniqueLocalId()'],
   },
   {
     id: 'C15',
@@ -377,7 +296,7 @@ export function createOfficeReport(
       ...emptyNativeCapabilities(),
       read: available('C03'),
       plainTextEdits: available('C04') && available('C05'),
-      richInsert: ['C06', 'C07', 'C08', 'C09'].every(available),
+      richInsert: available('C08'),
       formatting: available('C05'),
       trackingMode: available('C11'),
       revisions: available('C12'),
@@ -385,6 +304,5 @@ export function createOfficeReport(
       protectionInspection: available('C15') && platform !== 'web',
     },
     apiFacts,
-    enabledDocumentTools: [],
   }
 }

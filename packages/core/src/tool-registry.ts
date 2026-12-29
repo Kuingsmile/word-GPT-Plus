@@ -1,12 +1,6 @@
 import { z } from 'zod'
 
-import {
-  AgentFailure,
-  type AgentPermissions,
-  type AgentToolReply,
-  type ToolContext,
-  type ToolRisk,
-} from './agent-contracts.ts'
+import { AgentFailure, type AgentToolReply, type ToolContext, type ToolKind } from './agent-contracts.ts'
 import type { ModelJsonSchema, ToolDefinition } from './provider-io.ts'
 import { cloneJson, decodeContract, IdSchema } from './validation.ts'
 
@@ -14,11 +8,8 @@ import { cloneJson, decodeContract, IdSchema } from './validation.ts'
 export interface AgentTool<S extends z.ZodObject = z.ZodObject> {
   name: string
   description: string
-  instructions?: string
   inputSchema: S
-  risk: ToolRisk
-  requires?: readonly string[]
-  capability?: string
+  kind: ToolKind
   execute(args: z.output<S>, ctx: ToolContext): AgentToolReply | Promise<AgentToolReply>
 }
 
@@ -60,39 +51,16 @@ export class ToolRegistry {
     this.entries.set(tool.name, tool)
     return this
   }
-  get tools(): readonly AgentTool[] {
-    return [...this.entries.values()]
+  available(connected: boolean): readonly AgentTool[] {
+    return [...this.entries.values()].filter(tool => connected || tool.kind === 'utility')
   }
   get(name: string): AgentTool {
     const tool = this.entries.get(name)
     if (!tool) throw new AgentFailure('agent_invalid_call')
     return tool
   }
-  enabled(tool: AgentTool, policy: AgentPermissions): boolean {
-    if (tool.capability && !policy.capabilities?.includes(tool.capability)) return false
-    if (tool.risk !== 'utility' && !policy.documentRead) return false
-    if (tool.risk === 'write_preview' && !policy.writeProposal) return false
-    if (
-      tool.risk === 'write_direct' &&
-      (!policy.writeProposal ||
-        !policy.reviewedExecution ||
-        !policy.tools.some(name => this.entries.get(name)?.risk === 'write_preview'))
-    )
-      return false
-    return (tool.requires ?? []).every(name => policy.tools.includes(name) && this.entries.has(name))
-  }
-  allowed(policy: AgentPermissions): AgentTool[] {
-    // Prune transitively if a prerequisite is missing on this host or has been disabled.
-    let candidates = this.tools.filter(t => policy.tools.includes(t.name))
-    for (;;) {
-      const active = { ...policy, tools: candidates.map(t => t.name) }
-      const allowed = candidates.filter(t => this.enabled(t, active))
-      if (allowed.length === candidates.length) return allowed
-      candidates = allowed
-    }
-  }
-  definitions(policy: AgentPermissions): ToolDefinition[] {
-    return this.allowed(policy).map(tool => {
+  definitions(connected: boolean): ToolDefinition[] {
+    return this.available(connected).map(tool => {
       let definition = this.schemas.get(tool.name)
       if (!definition) {
         const inputSchema = portable(z.toJSONSchema(tool.inputSchema, { io: 'input', target: 'draft-7' }))

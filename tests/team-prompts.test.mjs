@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 import { loadTeamPrompts, supportsTeamPrompts } from '../apps/taskpane/src/team-prompts.ts'
-import { decodeRecipePack, packRecipes, recipePackByteLimit, teamRecipePack } from '../packages/core/src/recipes.ts'
+import { decodeRecipePack, packRecipes, teamRecipePack } from '../packages/core/src/recipes.ts'
 import { answer, transport, workspace } from './fixtures.mjs'
 
 const example = readFileSync(new URL('../deployment/team-prompts.example.json', import.meta.url), 'utf8')
@@ -15,7 +15,7 @@ test('Team prompts are limited to self-hosted HTTPS or development loopback site
     assert.equal(supportsTeamPrompts(new URL(origin)), true)
 })
 
-test('Pack discovery uses only the site session and bounds the stream even without a Content-Length', async t => {
+test('Pack discovery uses the site session and accepts large prompt files with or without a length header', async t => {
   const signal = new AbortController().signal
   const headers = { 'Content-Type': 'application/json; charset=utf-8' }
   let response = new Response(example, { headers })
@@ -35,28 +35,18 @@ test('Pack discovery uses only the site session and bounds the stream even witho
   assert.equal(options.redirect, 'error')
   assert.equal(options.cache, 'no-store')
   assert.deepEqual(options.headers, { Accept: 'application/json' })
-  let cancelled = false
-  response = new Response(
-    new ReadableStream({
-      start(controller) {
-        controller.enqueue(new Uint8Array(recipePackByteLimit))
-        controller.enqueue(new Uint8Array([1]))
-      },
-      cancel() {
-        cancelled = true
-      },
-    }),
-    { headers },
-  )
-  await assert.rejects(loadTeamPrompts(signal), /recipe_pack_size/)
-  assert.equal(cancelled, true)
+  const large = JSON.parse(example)
+  large.recipes[0].systemPrompt = 'instruction '.repeat(30000)
+  const body = JSON.stringify(large)
+  for (const extra of [{}, { 'Content-Length': String(body.length) }]) {
+    response = new Response(body, { headers: { ...headers, ...extra } })
+    assert.deepEqual(await loadTeamPrompts(signal), decodeRecipePack(body))
+  }
   response = new Response(new Uint8Array([0xff]), { headers })
-  await assert.rejects(loadTeamPrompts(signal), TypeError)
-  response = new Response(example, { headers: { ...headers, 'Content-Length': String(recipePackByteLimit + 1) } })
-  await assert.rejects(loadTeamPrompts(signal), /team_prompts_unavailable/)
+  await assert.rejects(loadTeamPrompts(signal))
 })
 
-test('Team exports preserve task identity across edits, omit private metadata and enforce the pack limits', () => {
+test('Team exports preserve task identity across edits, omit private metadata and allow large collections', () => {
   const tasks = decodeRecipePack(example).recipes.map(r => ({
     ...r,
     id: 'recipe_' + r.id,
@@ -72,14 +62,7 @@ test('Team exports preserve task identity across edits, omit private metadata an
   assert.throws(() => teamRecipePack([], 'Team', 1))
   assert.throws(() => teamRecipePack([tasks[0], edited], 'Team', 1))
   const many = Array.from({ length: 25 }, (_, i) => ({ ...edited, id: 'task_' + i }))
-  assert.throws(() => teamRecipePack(many, 'Team', 1))
-  assert.throws(() =>
-    teamRecipePack(
-      many.slice(0, 10).map(r => ({ ...r, systemPrompt: 'a'.repeat(16384) })),
-      'Team',
-      1,
-    ),
-  )
+  assert.equal(teamRecipePack(many, 'Team', 1).recipes.length, 25)
 })
 
 test('A team prompt can coexist with the same local pack and stays scoped to the active chat', async t => {

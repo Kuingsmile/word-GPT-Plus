@@ -44,7 +44,6 @@ export async function* chatProtocol(r: ProtocolRequest): AsyncGenerator<Piece> {
       baseURL: new URL(r.profile.baseUrl).origin,
       fetch: r.fetcher,
       maxRetries: 0,
-      timeout: 300_000,
       dangerouslyAllowBrowser: true,
       logLevel: 'off',
     }).chat.completions.create(chatBody(r) as GroqStreamingParams, { signal: r.signal })
@@ -93,7 +92,7 @@ export async function* chatProtocol(r: ProtocolRequest): AsyncGenerator<Piece> {
     if (typeof extra.reasoning_content === 'string') reasoning += extra.reasoning_content
     for (const call of delta.tool_calls ?? []) {
       if (call.type && call.type !== 'function') throw new ProviderFailure('unsupported')
-      if (!Number.isSafeInteger(call.index) || call.index < 0 || call.index >= 32) throw new ProviderFailure('protocol')
+      if (!Number.isSafeInteger(call.index) || call.index < 0) throw new ProviderFailure('protocol')
       const previous = calls.get(call.index) ?? { id: '', name: '', arguments: '' }
       if (previous.id && call.id && previous.id !== call.id) throw new ProviderFailure('protocol')
       previous.id ||= call.id ?? ''

@@ -117,7 +117,7 @@ export class IndexedWorkspaceBackend implements WorkspaceBackend {
     const db = await this.open()
     const tx = db.transaction([...storeNames, 'meta'])
     const meta = tx.objectStore('meta').get('workspace')
-    const pending = storeNames.map(name => [name, tx.objectStore(name).getAll(null, 1001)] as const)
+    const pending = storeNames.map(name => [name, tx.objectStore(name).getAll()] as const)
     await completed(tx)
     const current = revision(meta.result)
     const rows = Object.fromEntries(pending.map(([name, request]) => [name, request.result] as const))

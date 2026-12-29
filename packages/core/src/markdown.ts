@@ -1,12 +1,9 @@
 import MarkdownIt from 'markdown-it'
 import type { z } from 'zod'
 
-import { type EvidenceSource, verifyGroundedAnswer } from './document-context.ts'
 import {
   ContentConversionFailure,
   type ContentFormat,
-  DraftDocumentSchema,
-  DraftTextSchema,
   imageDimensions,
   ImageInputSchema,
   type RichContent,
@@ -14,9 +11,10 @@ import {
   type RichParagraph,
   type RichRun,
   type RichTableSchema,
+  RichTextSchema,
   safeContentUrl,
 } from './rich-content.ts'
-import { limits, parseContract, utf8Bytes } from './validation.ts'
+import { parseContract } from './validation.ts'
 
 // HTML is tokenized to reject it explicitly. It is never rendered or passed to Word.
 const parser = new MarkdownIt({ html: true, linkify: false, typographer: false, breaks: false })
@@ -71,34 +69,15 @@ function tableCells(line: string): number {
   }
   return count
 }
-/** Maintained parser tokens -> bounded application AST. Never HTML or a document reconstruction. */
+/** Only newly generated content is serialized to Word. */
 export function convertNewContent(source: string, format: ContentFormat): RichContent {
-  return convert(source, format, false)
-}
-export function convertDraftDocument(source: string, format: ContentFormat): RichContent {
-  return convert(source, format, true)
-}
-// Keep long draft paragraphs intact in Word by splitting large runs at a Unicode boundary.
-function splitRuns(run: RichRun): RichRun[] {
-  const parts: RichRun[] = []
-  let text = run.text
-  while (text.length > 8192) {
-    const end = /[\uD800-\uDBFF]/.test(text.charAt(8191)) ? 8191 : 8192
-    parts.push({ ...run, text: text.slice(0, end) })
-    text = text.slice(end)
-  }
-  return [...parts, { ...run, text }]
-}
-function convert(source: string, format: ContentFormat, file: boolean): RichContent {
-  const schema = file ? DraftDocumentSchema : RichContentSchema
-  if (!DraftTextSchema.safeParse(source).success) throw new ContentConversionFailure('content_limit')
+  if (!RichTextSchema.safeParse(source).success) throw new ContentConversionFailure('invalid_content')
   if (format === 'plain') {
     const lines = source.split(/\r\n|\r|\n/)
-    if (lines.length > (file ? 512 : limits.insertionBlocks)) throw new ContentConversionFailure('content_limit')
-    return parseContract(schema, {
+    return parseContract(RichContentSchema, {
       schemaVersion: 1,
       kind: 'new_content',
-      blocks: lines.map(line => paragraph(splitRuns({ text: line, marks: [], link: null }))),
+      blocks: lines.map(line => paragraph([{ text: line, marks: [], link: null }])),
     })
   }
   const lines = source.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n')
@@ -119,14 +98,13 @@ function convert(source: string, format: ContentFormat, file: boolean): RichCont
     const token = tokens[i]!
     if (token.map && !token.type.endsWith('_close')) blanks(token.map[0])
     if (token.type === 'bullet_list_open' || token.type === 'ordered_list_open') {
-      if (lists.length >= 9) throw new ContentConversionFailure('content_limit')
+      if (lists.length >= 9) throw new ContentConversionFailure('invalid_content')
       lists.push({
         id: ++listId,
         level: lists.length,
         ordered: token.type === 'ordered_list_open',
         start: Number(token.attrGet('start') ?? 1),
       })
-      if (listId > 16) throw new ContentConversionFailure('content_limit')
     } else if (token.type === 'bullet_list_close' || token.type === 'ordered_list_close') lists.pop()
     else if (token.type === 'list_item_open') itemParagraphs.push(0)
     else if (token.type === 'list_item_close') itemParagraphs.pop()
@@ -186,8 +164,6 @@ function convert(source: string, format: ContentFormat, file: boolean): RichCont
       const columns = rows[0]?.length ?? 0
       if (
         !columns ||
-        columns > 12 ||
-        rows.length > 41 ||
         rows.some(r => r.length !== columns) ||
         lines.slice(...token.map).some(line => tableCells(line) !== columns)
       )
@@ -204,15 +180,9 @@ function convert(source: string, format: ContentFormat, file: boolean): RichCont
   blanks(lines.length)
   if (!blocks.length) blocks.push(paragraph([{ text: '', marks: [], link: null }]))
   try {
-    for (const block of blocks) {
-      if (block.type === 'paragraph') block.runs = block.runs.flatMap(splitRuns)
-      else if (block.type === 'table') block.rows = block.rows.map(row => row.map(cell => cell.flatMap(splitRuns)))
-    }
-    if (utf8Bytes(JSON.stringify(blocks)) > (file ? 393_216 : 196_608))
-      throw new ContentConversionFailure('content_limit')
-    return parseContract(schema, { schemaVersion: 1, kind: 'new_content', blocks })
+    return parseContract(RichContentSchema, { schemaVersion: 1, kind: 'new_content', blocks })
   } catch {
-    throw new ContentConversionFailure('content_limit')
+    throw new ContentConversionFailure('invalid_content')
   }
 }
 
@@ -220,30 +190,4 @@ const messageParser = new MarkdownIt({ html: false, linkify: false, typographer:
 /** Display consumes tokens as text or a fixed set of elements. Never return provider HTML. */
 export function parseMessageMarkdown(source: string) {
   return messageParser.parse(source, {})
-}
-
-/** Require each source ID to be plain visible text, exactly where the pane can turn it into a source button. */
-export function verifyGroundedMarkdown(source: string, sources: EvidenceSource[]): boolean {
-  const visible: string[] = []
-  const labels: string[] = []
-  const ids = /\[S[1-9]\d?\]/g
-  for (const token of parseMessageMarkdown(source)) {
-    if (token.type === 'inline') {
-      let inLink = false
-      for (const part of token.children ?? []) {
-        if (part.type === 'link_open') inLink = true
-        if (part.type === 'link_close') inLink = false
-        if (!inLink && part.type === 'text') labels.push(...(part.content.match(ids) ?? []))
-        visible.push(part.type === 'softbreak' || part.type === 'hardbreak' ? '\n' : part.content)
-      }
-      visible.push('\n')
-    } else if (token.type === 'code_block' || token.type === 'fence') visible.push(token.content, '\n')
-  }
-  const text = visible.join('')
-  const plain = labels.join('')
-  return (
-    plain === (source.match(ids) ?? []).join('') &&
-    plain === (text.match(ids) ?? []).join('') &&
-    verifyGroundedAnswer(text, sources)
-  )
 }

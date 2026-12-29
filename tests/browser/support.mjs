@@ -97,16 +97,15 @@ async function audit(page) {
 
 const label = (page, name) => page.getByLabel(name, { exact: true })
 
-async function connect(page, model = 'local-test', tools = false, contextTokens) {
+async function connect(page, model = 'local-test', tools = true) {
   await button(page, 'Connect model').click()
   await label(page, 'Provider').selectOption('compatible_chat')
   await label(page, 'Endpoint base URL').fill('http://localhost:11434/v1')
   await label(page, 'Authentication').selectOption('none')
   await label(page, 'Model name').fill(model)
-  if (tools) {
+  if (!tools) {
     await page.getByText('Model options', { exact: true }).click()
-    await label(page, 'This model supports tool calling').check()
-    if (contextTokens) await label(page, 'Context token limit').fill(String(contextTokens))
+    await label(page, 'This model supports tool calling').uncheck()
   }
   await button(page, 'Save and use model').click()
   await button(page, 'Send message').waitFor()
@@ -149,28 +148,16 @@ async function send(page, text) {
 
 async function openWord(t, ...options) {
   const page = await openPane(t, 360, 760, wordFixture(...options))
-  await label(page, 'Context scope').waitFor()
+  await label(page, 'Include current document').waitFor()
   assert.equal(await page.evaluate(() => globalThis.wordTest.reads), 0)
   return page
-}
-
-async function assertWord(page, selector) {
-  await page.locator(selector).or(page.getByTestId('chat-error')).first().waitFor()
-  assert.deepEqual(await page.evaluate(() => globalThis.wordTest.unexpected), [])
-  assert.equal(
-    await page
-      .getByTestId('chat-error')
-      .textContent({ timeout: 150 })
-      .catch(() => null),
-    null,
-  )
 }
 
 export async function assertAgentReplyVisible(page) {
   try {
     await page.waitForFunction(() => {
       const scroll = globalThis.document.querySelector('.chat-scroll').getBoundingClientRect()
-      const answer = globalThis.document.querySelector('.turns:last-child .assistant-body')?.getBoundingClientRect()
+      const answer = [...globalThis.document.querySelectorAll('.turns .assistant-body')].at(-1)?.getBoundingClientRect()
       return answer && answer.y >= scroll.y && answer.bottom <= scroll.bottom
     })
   } catch (error) {
@@ -185,4 +172,4 @@ async function sendWithReply(page, prompt, reply) {
   await page.getByText(reply, { exact: true }).first().waitFor()
 }
 
-export { assertWord, audit, button, connect, label, mockChat, openPane, openWord, screenshot, send, sendWithReply }
+export { audit, button, connect, label, mockChat, openPane, openWord, screenshot, send, sendWithReply }

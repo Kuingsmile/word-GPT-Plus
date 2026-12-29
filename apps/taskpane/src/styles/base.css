@@ -24,10 +24,6 @@
   --warning-soft: #fff4e0;
   --danger: #b42318;
   --danger-soft: #fdeceb;
-  --insert-bg: #e6f4ea;
-  --insert-text: #0b5a2a;
-  --delete-bg: #fdeceb;
-  --delete-text: #9b1c16;
   --shadow: 0 2px 4px rgb(24 36 63 / 4%), 0 8px 28px rgb(24 36 63 / 8%);
   --radius-sm: 8px;
   --radius: 12px;
@@ -72,10 +68,6 @@
     --warning-soft: #3a2e17;
     --danger: #ff8a80;
     --danger-soft: #3d1f1d;
-    --insert-bg: #1d3a27;
-    --insert-text: #a8e6bc;
-    --delete-bg: #45201d;
-    --delete-text: #ffb4ab;
     --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 8px 28px rgb(0 0 0 / 35%);
 
     color-scheme: dark;
@@ -104,10 +96,6 @@
   --warning-soft: #3a2e17;
   --danger: #ff8a80;
   --danger-soft: #3d1f1d;
-  --insert-bg: #1d3a27;
-  --insert-text: #a8e6bc;
-  --delete-bg: #45201d;
-  --delete-text: #ffb4ab;
   --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 8px 28px rgb(0 0 0 / 35%);
 
   color-scheme: dark;
@@ -135,10 +123,6 @@
   --warning-soft: #000000;
   --danger: #ff9e9e;
   --danger-soft: #000000;
-  --insert-bg: #000000;
-  --insert-text: #7dff7d;
-  --delete-bg: #000000;
-  --delete-text: #ff9e9e;
   --shadow: none;
 
   color-scheme: dark;
@@ -167,24 +151,12 @@
     --warning-soft: Canvas;
     --danger: CanvasText;
     --danger-soft: Canvas;
-    --insert-bg: Canvas;
-    --insert-text: CanvasText;
-    --delete-bg: Canvas;
-    --delete-text: CanvasText;
     --shadow: none;
   }
 
   .icon-button[aria-pressed='true'],
   .segmented button[aria-pressed='true'] {
     outline: 2px solid Highlight;
-  }
-
-  .diff-del {
-    text-decoration: line-through;
-  }
-
-  .diff-ins {
-    text-decoration: underline;
   }
 
   select {
@@ -309,16 +281,8 @@ hr {
   .result-list,
   .outline-list,
   .card,
-  .card-footer,
   .card-section,
-  .change-list,
-  .plain-list,
-  .change,
-  .diff,
-  .receipt-ops,
-  .revision,
   .agent-tools,
-  .new-content-preview,
   .history-drawer,
   .history-items,
   .drawer-foot,

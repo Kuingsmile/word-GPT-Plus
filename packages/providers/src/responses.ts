@@ -59,12 +59,7 @@ export async function* responsesProtocol(r: ProtocolRequest): AsyncGenerator<Pie
         break
       }
       case 'response.output_item.added':
-        if (
-          items.has(e.output_index) ||
-          !Number.isSafeInteger(e.output_index) ||
-          e.output_index < 0 ||
-          e.output_index >= 64
-        )
+        if (items.has(e.output_index) || !Number.isSafeInteger(e.output_index) || e.output_index < 0)
           throw new ProviderFailure('protocol')
         items.set(e.output_index, null)
         addedItems.set(e.output_index, e.item)

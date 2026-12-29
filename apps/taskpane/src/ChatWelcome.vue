@@ -40,9 +40,11 @@
     </div>
     <div class="welcome-text">
       <h3>{{ ui('What can I help with?') }}</h3>
-      <p v-if="!scopes.length">{{ ui('Open in Word to work with your document.') }}</p>
+      <p v-if="!inWord">{{ ui('Open in Word to work with your document.') }}</p>
       <p v-else-if="!connected">{{ ui('Connect a model to start writing in Word.') }}</p>
-      <p v-else>{{ ui('Draft, revise, or ask about your document.') }}</p>
+      <p v-else-if="!attached">{{ ui('Ask without attaching your Word document.') }}</p>
+      <p v-else-if="!allowEdits">{{ ui('Ask anything about your document') }}</p>
+      <p v-else>{{ ui('Ask a question or use Agent to edit in Word.') }}</p>
     </div>
     <div v-if="!compact" class="starter-grid">
       <button
@@ -62,14 +64,14 @@
 </template>
 
 <script setup lang="ts">
-import type { ContextScope } from '@word-gpt-plus/core'
 import { computed } from 'vue'
 
 import AppIcon, { type IconName } from './AppIcon.vue'
 import { useUiLanguage } from './ui-language.ts'
 
-const { scopes, allowEdits } = defineProps<{
-  scopes: readonly ContextScope['mode'][]
+const { attached, allowEdits } = defineProps<{
+  inWord: boolean
+  attached: boolean
   connected: boolean
   compact: boolean
   allowEdits: boolean
@@ -81,48 +83,39 @@ export interface Starter {
   icon: IconName
   title: string
   prompt: string
-  workflow: 'ask' | 'draft' | 'propose'
-  scope: 'none' | 'selection' | 'document'
+  workflow: 'ask' | 'agent'
 }
 const starters = computed<Starter[]>(() => {
-  const hasDocument = scopes.includes('document')
-  const hasSelection = scopes.includes('selection')
   return [
     {
       icon: 'summarize',
-      title: ui(hasDocument ? 'Summarize document' : 'Summarize text'),
-      prompt: hasDocument
-        ? ui(
-            'Summarize the supplied document text. Highlight key decisions, risks and next steps. Tell me what was not covered.',
-          )
+      title: ui(attached ? 'Summarize document' : 'Summarize text'),
+      prompt: attached
+        ? ui('Summarize the document. Highlight key decisions, risks and next steps.')
         : ui('Summarize the key points of this text:') + '\n',
       workflow: 'ask',
-      scope: hasDocument ? 'document' : 'none',
     },
     {
       icon: 'penLine',
-      title: ui(hasSelection ? 'Improve selection' : 'Polish a paragraph'),
-      prompt: hasSelection
+      title: ui(attached ? 'Improve selection' : 'Polish a paragraph'),
+      prompt: attached
         ? ui('Improve the clarity and flow of the selected text.')
         : ui('Polish this paragraph for clarity:') + '\n',
-      workflow: hasSelection && allowEdits ? 'propose' : 'ask',
-      scope: hasSelection ? 'selection' : 'none',
+      workflow: attached && allowEdits ? 'agent' : 'ask',
     },
     {
       icon: 'sparkles',
-      title: ui('Draft from notes'),
-      prompt: ui('Turn these notes into a first draft:') + '\n',
-      workflow: 'draft',
-      scope: 'none',
+      title: ui('Find action items'),
+      prompt: ui('List action items, owners and deadlines.'),
+      workflow: 'ask',
     },
     {
       icon: 'book',
-      title: ui(hasSelection ? 'Explain the selection' : 'Explain a passage'),
-      prompt: hasSelection
+      title: ui(attached ? 'Explain the selection' : 'Explain a passage'),
+      prompt: attached
         ? ui('Explain the selected text in plain language.')
         : ui('Explain this passage in plain language:') + '\n',
       workflow: 'ask',
-      scope: hasSelection ? 'selection' : 'none',
     },
   ]
 })

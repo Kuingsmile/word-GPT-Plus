@@ -1,34 +1,32 @@
 import { ProviderFailure } from './shared.ts'
 
-/** Bound both time to the first byte and idle gaps. Cancellation also settles an SDK iterator that ignores abort. */
+/** Stop also settles SDK iterators that ignore abort. Only callers requesting an idle timeout use a timer. */
 export class RequestDeadline {
   readonly controller = new AbortController()
   timedOut = false
   private idleTimer?: ReturnType<typeof setTimeout>
-  private hardTimer: ReturnType<typeof setTimeout>
   private readonly abort = () => this.controller.abort()
   private readonly expire = () => {
     if (this.controller.signal.aborted) return
     this.timedOut = true
     this.abort()
   }
-  private readonly idleMs: number
+  private readonly idleMs?: number
   private readonly caller: AbortSignal | undefined
-  constructor(idleMs: number, caller?: AbortSignal) {
+  constructor(idleMs: number | undefined, caller?: AbortSignal) {
     this.idleMs = idleMs
     this.caller = caller
-    this.hardTimer = setTimeout(this.expire, 600_000)
     if (caller?.aborted) this.abort()
     else caller?.addEventListener('abort', this.abort, { once: true })
     this.activity()
   }
   readonly activity = () => {
     clearTimeout(this.idleTimer)
-    if (!this.controller.signal.aborted) this.idleTimer = setTimeout(this.expire, this.idleMs)
+    if (this.idleMs !== undefined && !this.controller.signal.aborted)
+      this.idleTimer = setTimeout(this.expire, this.idleMs)
   }
   dispose(): void {
     clearTimeout(this.idleTimer)
-    clearTimeout(this.hardTimer)
     this.caller?.removeEventListener('abort', this.abort)
     this.abort()
   }

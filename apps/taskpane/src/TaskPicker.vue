@@ -24,15 +24,10 @@
         </select>
       </label>
       <template v-if="recipe">
-        <p class="fine">{{ t.workflows[workflow] }} · {{ t.contexts[recipe.task.context] }}</p>
+        <p class="fine">{{ localStyle ? t.localStyle : t.workflows[recipe.task.workflow] }}</p>
         <label v-for="(field, index) in recipe.task.parameters" :key="field.id">
           {{ recipe.provenance.origin === 'builtin' ? ui(field.label) : field.label }}
-          <input
-            v-model="values[index]"
-            type="text"
-            maxlength="256"
-            :required="recipe.provenance.origin === 'builtin'"
-          />
+          <input v-model="values[index]" type="text" :required="recipe.provenance.origin === 'builtin'" />
         </label>
         <details :key="recipe.id" class="disclosure" :open="isTeam || recipe.provenance.origin === 'manual_pack'">
           <summary>{{ t.system }}</summary>
@@ -43,22 +38,22 @@
           <p class="task-instructions">{{ preview?.systemPrompt }}</p>
           <p v-if="preview?.userPrompt" class="task-instructions">{{ preview.userPrompt }}</p>
         </details>
-        <label v-if="hasMessage && preview?.userPrompt">
+        <label v-if="!localStyle && hasMessage && preview?.userPrompt">
           <input v-model="replace" type="checkbox" />{{ ui('Replace my message with the task prompt') }}
         </label>
-        <p v-if="workflow === 'style' && !canEdit" role="status">
+        <p v-if="localStyle && !canEdit" role="status">
           {{ ui('Open an editable Word document to use this style task.') }}
         </p>
         <p v-if="failed || !preview" role="alert">{{ t.failure }}</p>
-        <p v-if="!isTeam" class="fine">
+        <p v-if="!isTeam && !localStyle" class="fine">
           {{ ui('Used in this chat only. You can change saved tasks in Preferences.') }}
         </p>
-        <p v-else-if="workflow !== 'style'" class="fine">{{ t.teamUse }}</p>
+        <p v-else-if="!localStyle" class="fine">{{ t.teamUse }}</p>
       </template>
       <div class="button-row button-row-end">
         <button type="button" @click="dismiss">{{ ui('Cancel') }}</button>
-        <button class="btn-primary" type="submit" :disabled="!preview || (workflow === 'style' && !canEdit)">
-          {{ ui('Use task') }}
+        <button class="btn-primary" type="submit" :disabled="!preview || (localStyle && !canEdit)">
+          {{ localStyle ? t.applyStyles : ui('Use task') }}
         </button>
       </div>
     </form>
@@ -111,20 +106,17 @@ watch([matches, teamLoading], ([items, loading]) => {
   if (loading && initial?.provenance.origin === 'team_pack' && choice.value === initial.id && !filter.value) return
   if (!items.some(item => item.id === choice.value)) choice.value = items[0]?.id ?? ''
 })
-const drafts = new Map<string, string[]>()
+const parameterValues = new Map<string, string[]>()
 const recipe = computed(() => matches.value.find(r => r.id === choice.value))
 const isTeam = computed(() => recipe.value?.provenance.origin === 'team_pack')
-const workflow = computed(() => {
-  const preferred = recipe.value?.task.workflow ?? 'ask'
-  return preferred === 'propose' && !canEdit ? 'draft' : preferred
-})
+const localStyle = computed(() => !!recipe.value?.task.style)
 const values = ref<string[]>([])
 const replace = ref(false)
 const failed = ref(false)
 watch(
   () => recipe.value?.id,
   (next, previous) => {
-    if (previous) drafts.set(previous, values.value)
+    if (previous) parameterValues.set(previous, values.value)
     const selected = recipe.value
     const defaults =
       selected &&
@@ -133,7 +125,7 @@ watch(
       initial.provenance.version === selected.provenance.version
         ? initial
         : selected
-    values.value = next ? (drafts.get(next) ?? defaults?.task.parameters.map(p => p.value) ?? []) : []
+    values.value = next ? (parameterValues.get(next) ?? defaults?.task.parameters.map(p => p.value) ?? []) : []
     replace.value = false
     failed.value = false
   },
@@ -174,7 +166,7 @@ function dismiss(): void {
 function useTask(): void {
   try {
     if (!recipe.value || !preview.value) return
-    const task = tasks.choose(recipe.value, values.value)
+    const task = localStyle.value ? preview.value : tasks.choose(recipe.value, values.value)
     panel.value?.close()
     emit('pick', task, replace.value)
   } catch {

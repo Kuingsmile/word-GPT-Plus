@@ -1,118 +1,112 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { matchRevisions } from '../packages/office/src/native-revisions.ts'
-import { TrackingModeSession } from '../packages/office/src/tracking-mode.ts'
+import { ProductionStructuralWordPort } from '../packages/office/src/document-context.ts'
+import { answer, transport, workspace } from './fixtures.mjs'
 
-function host(initial = 'Off') {
+const edit = { kind: 'insert_content', text: 'Revised text', mode: 'replace' }
+
+function host(t, mode = 'TrackMineOnly') {
   const writes = []
-  let mode = initial
-  const context = {
-    document: {
-      load() {},
-      get changeTrackingMode() {
-        return mode
-      },
-      set changeTrackingMode(value) {
-        writes.push(value)
-        mode = value
-      },
-      protectionType: 'NoProtection',
+  const selection = {
+    insertText(text, location) {
+      writes.push({ text, location })
     },
-    async sync() {},
-    writes,
-    external(value) {
-      mode = value
+    insertOoxml(xml, location) {
+      writes.push({ xml, location })
+    },
+    getOoxml() {
+      assert.fail('Inserting a reply should not require an OOXML readback')
     },
   }
-  return context
+  const document = { getSelection: () => selection, changeTrackingMode: mode }
+  const context = { document, async sync() {} }
+  globalThis.Office = { context: { document: { mode: 'ReadWrite' } }, DocumentMode: { ReadOnly: 'ReadOnly' } }
+  globalThis.Word = { run: async fn => fn(context) }
+  t.after(() => {
+    delete globalThis.Word
+    delete globalThis.Office
+  })
+  const port = new ProductionStructuralWordPort(async work => work())
+  return { writes, context, document, port }
 }
 
-test('A tracking session can only restore a mode it changed, once', async () => {
-  for (const initial of ['Off', 'TrackMineOnly', 'TrackAll']) {
-    const context = host(initial)
-    const session = new TrackingModeSession()
-    session.observe(initial)
-    await session.begin(context)
-    assert.ok(session.active)
-    await assert.rejects(session.begin(context), { code: 'unsupported' })
-    assert.equal(context.document.changeTrackingMode, initial === 'Off' ? 'TrackAll' : initial)
-    await session.restore(
-      context,
-      () => {},
-      () => true,
-    )
-    assert.equal(session.active, false)
-    assert.deepEqual(session.report, { original: initial, cleanup: initial === 'Off' ? 'restored' : 'unchanged' })
-    assert.equal(context.document.changeTrackingMode, initial)
-    await session.restore(
-      context,
-      () => {},
-      () => true,
-    )
-    assert.deepEqual(context.writes, initial === 'Off' ? ['TrackAll', 'Off'] : [])
-  }
+for (const mode of ['Off', 'TrackAll', 'TrackMineOnly'])
+  test('Direct text and Markdown insertion leave Word tracking set to ' + mode, async t => {
+    const { port, document, writes } = host(t, mode)
+    const { pane } = await workspace(t)
+    pane.setDocumentPort(port)
+    await pane.edits.insert(edit)
+    await pane.edits.insert({ ...edit, format: 'markdown', text: '## A heading\n\n**Important**' })
+    assert.equal(writes.length, 2)
+    assert.deepEqual(writes[0], { text: edit.text, location: 'Replace' })
+    assert.match(writes[1].xml, /Heading2/)
+    assert.match(writes[1].xml, /Important/)
+    assert.equal(pane.edits.receipt.outcome, 'completed')
+    assert.equal(document.changeTrackingMode, mode)
+  })
+
+test('A read-only document identifies the permission error before writing', async t => {
+  const { port, writes } = host(t)
+  const { pane } = await workspace(t)
+  pane.setDocumentPort(port)
+  globalThis.Office.context.document.mode = 'ReadOnly'
+  await pane.edits.insert(edit)
+  assert.equal(pane.edits.receipt.code, 'permission_denied')
+  assert.equal(pane.edits.receipt.outcome, 'failed')
+  assert.deepEqual(writes, [])
 })
 
-test('A rejected tracking sync can still have reached Word and must be checked for cleanup', async () => {
-  const context = host()
-  const session = new TrackingModeSession()
-  session.observe('Off')
+test('A failed Word sync records the Office code and never automatically replays a dispatched write', async t => {
+  const { port, writes, context } = host(t)
   context.sync = async () => {
-    throw new Error('Lost acknowledgement')
+    throw Object.assign(new Error('Document contents'), { code: 'GeneralException' })
   }
-  await assert.rejects(session.begin(context), { code: 'sync_failed' })
-  assert.equal(context.document.changeTrackingMode, 'TrackAll')
-  context.sync = async () => {}
-  await session.restore(
-    context,
-    () => {},
-    () => true,
-  )
-  assert.deepEqual(context.writes, ['TrackAll', 'Off'])
-  assert.equal(session.report.cleanup, 'restored')
+  const { pane, repo } = await workspace(t)
+  await repo.newChat()
+  pane.setDocumentPort(port)
+  await pane.edits.insert(edit)
+  const receipt = repo.data.operations[0]
+  assert.equal(receipt.outcome, 'unknown')
+  assert.equal(receipt.officeCode, 'GeneralException')
+  assert.doesNotMatch(repo.exportData(), /Document contents|Revised text/)
+  await pane.newChat()
+  await pane.reopen(receipt.conversationId)
+  assert.equal(writes.length, 1)
 })
 
-test('Tracking cleanup respects a different document, changed permission, external mode and protection', async () => {
-  for (const scenario of ['identity', 'mode', 'permission', 'protected']) {
-    const context = host()
-    const session = new TrackingModeSession()
-    session.observe('Off')
-    await session.begin(context)
-    if (scenario === 'mode') context.external('TrackMineOnly')
-    if (scenario === 'protected') context.document.protectionType = 'AllowOnlyReading'
-    const restore = () =>
-      session.restore(
-        context,
-        () => {
-          if (scenario === 'identity') throw new Error('Different document')
-        },
-        () => scenario !== 'permission',
-      )
-    if (scenario === 'mode') await restore()
-    else {
-      await assert.rejects(restore)
-      session.failed()
-    }
-    assert.equal(session.report.cleanup, scenario === 'mode' ? 'external_change' : 'failed')
-    assert.deepEqual(context.writes, ['TrackAll'])
+test('Stop while Word finishes the final sync keeps a successful result and prevents duplicate actions', async t => {
+  const { port, writes, context } = host(t)
+  const started = Promise.withResolvers(),
+    finish = Promise.withResolvers()
+  context.sync = async () => {
+    started.resolve()
+    await finish.promise
   }
+  const { pane } = await workspace(t)
+  pane.setDocumentPort(port)
+  const applying = pane.edits.insert(edit)
+  await started.promise
+  await assert.rejects(pane.edits.insert(edit), /run_active/)
+  pane.stop()
+  finish.resolve()
+  await applying
+  assert.equal(writes.length, 1)
+  assert.equal(pane.edits.receipt.outcome, 'completed')
 })
 
-test('Native revision identities bind author, timestamp, operation and text without relying on collection order', () => {
-  const added = { type: 'Added', text: 'Tues', author: 'Example', date: new Date('2026-01-01T12:00:00Z') }
-  const deleted = { ...added, type: 'Deleted', text: 'Mon' }
-  const expected = [added, deleted].map(revision => ({ ...revision, date: revision.date.toISOString() }))
-  const revisions = matchRevisions([deleted, added], expected)
-  assert.equal(revisions[0], added)
-  assert.equal(revisions[1], deleted)
-  for (const changed of [
-    { author: 'Other' },
-    { date: new Date('2026-01-01T12:00:01Z') },
-    { text: 'Tue' },
-    { type: 'Deleted' },
-  ])
-    assert.throws(() => matchRevisions([{ ...added, ...changed }, deleted], expected), { code: 'stale_target' })
-  assert.throws(() => matchRevisions([added, { ...added }], [expected[0], expected[0]]), { code: 'stale_target' })
-  assert.throws(() => matchRevisions([added], expected), { code: 'stale_target' })
+test('A storage failure cannot turn a synced Word edit into a failed edit', async t => {
+  const { port, writes } = host(t)
+  const { pane, repo } = await workspace(t, {
+    async commit(data) {
+      if (data.operations.length) throw new DOMException('Full', 'QuotaExceededError')
+    },
+  })
+  pane.setTransport(transport(answer(edit.text)))
+  await pane.send('Write', 'ask')
+  pane.setDocumentPort(port)
+  await pane.edits.insert(edit)
+  assert.equal(repo.mode, 'blocked')
+  assert.equal(pane.edits.receipt.outcome, 'completed')
+  assert.equal(writes.length, 1)
 })

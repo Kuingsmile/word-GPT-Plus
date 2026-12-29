@@ -95,7 +95,7 @@ export function translateTurns(profile: EndpointProfile, turns: Turn[], calls: N
     const text = turn.parts
       .filter(p => p.type === 'text')
       .map(p => p.text)
-      .join('')
+      .join('\n\n')
     if (turn.parts.some(p => p.type === 'image_ref' || p.type === 'source_ref'))
       throw new ProviderFailure('unsupported')
     const toolCalls = turn.parts.filter(p => p.type === 'tool_call')

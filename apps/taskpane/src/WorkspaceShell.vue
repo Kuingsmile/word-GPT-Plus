@@ -1,5 +1,5 @@
 <template>
-  <div class="app" :data-view="panel" @paste.capture="checkPaste" @input.capture="pasteRoom = null">
+  <div class="app" :data-view="panel">
     <a class="skip-link" href="#workspace-content">{{ ui('Skip to workspace') }}</a>
     <header class="topbar">
       <h1 class="brand">
@@ -67,26 +67,13 @@
         </button>
       </nav>
     </header>
-    <aside v-if="pasteRoom !== null" class="notice notice-warning pane-failure" data-testid="paste-warning">
-      <p class="notice-body" role="alert">
-        {{ ui('Nothing was pasted. This field has room for {0} more characters. Try a smaller section.', pasteRoom) }}
-      </p>
-      <button
-        type="button"
-        class="icon-button icon-button-sm"
-        :aria-label="ui('Dismiss paste warning')"
-        @click="pasteRoom = null"
-      >
-        <AppIcon name="close" :size="14" />
-      </button>
-    </aside>
     <aside v-if="paneFailure" class="notice notice-warning pane-failure">
       <div class="notice-body">
         <p role="alert">
           {{
             ui(paneFailure === 'assets' ? 'An app file is unavailable.' : 'Part of the pane could not be displayed.')
           }}
-          {{ ui('Save drafts and unsent text before reloading.') }}
+          {{ ui('Save unsent text before reloading.') }}
         </p>
         <div class="button-row">
           <button v-if="panel !== 'chat'" type="button" class="btn-sm" @click="show('chat')">
@@ -210,29 +197,6 @@ const WordStatus = defineAsyncComponent(() => import('./WordStatus.vue'))
 type Panel = 'chat' | 'preferences' | 'connection'
 const showDetails = ref(false)
 const panel = ref<Panel>('chat')
-const pasteRoom = ref<number | null>(null)
-// Native maxlength silently drops the end of a paste. Keep both the original
-// text and selection intact when the whole clipboard text would not fit.
-function checkPaste(event: ClipboardEvent): void {
-  pasteRoom.value = null
-  const field = event.target
-  if (
-    !(field instanceof HTMLTextAreaElement) ||
-    field.maxLength < 0 ||
-    field.readOnly ||
-    field.disabled ||
-    !event.clipboardData
-  )
-    return
-  const room = Math.max(0, field.maxLength - (field.value.length - field.selectionEnd + field.selectionStart))
-  const text = event.clipboardData.getData('text/plain')
-  if (text.length <= room || (text.length <= room * 2 && text.replace(/\r\n/g, '\n').length <= room)) return
-  event.preventDefault()
-  pasteRoom.value = room
-}
-watch(panel, () => {
-  pasteRoom.value = null
-})
 const historyOpen = ref(false)
 const historyButton = ref<HTMLButtonElement>()
 const preferences = ref<InstanceType<typeof DataWorkspace>>()
@@ -241,11 +205,7 @@ let pendingHistory = false
 const { repository, conversation, models, currentLanguage, theme, changeDisplay } = useWorkspace()
 const reloading = ref(false)
 const hasWork = computed(
-  () =>
-    !!conversation.chatView?.activeRunId ||
-    conversation.agentBusy ||
-    conversation.edits.applying ||
-    conversation.edits.reviewing,
+  () => !!conversation.chatView?.activeRunId || conversation.agentBusy || conversation.edits.applying,
 )
 const reloadBlocked = computed(
   () => reloading.value || hasWork.value || repository.mode === 'memory' || conversation.saveState === 'unsaved',

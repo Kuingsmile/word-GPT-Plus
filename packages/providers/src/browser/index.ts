@@ -27,8 +27,7 @@ export class DirectProvider {
           new URL(String(url)).href !== expected ||
           init?.method !== 'POST' ||
           this.#credential === null ||
-          typeof init.body !== 'string' ||
-          new TextEncoder().encode(init.body).byteLength > 2097152
+          typeof init.body !== 'string'
         )
           throw new ProviderFailure('forbidden')
         const headers = new Headers({

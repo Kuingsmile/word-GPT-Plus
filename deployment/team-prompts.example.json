@@ -14,17 +14,16 @@
       "userPrompt": "Which deadlines apply to {{party}}?",
       "task": {
         "workflow": "ask",
-        "context": "text_or_document",
         "parameters": [{ "id": "party", "label": "Party", "value": "the supplier" }]
       }
     },
     {
       "id": "follow_up",
       "revision": 1,
-      "name": "Draft a follow-up",
+      "name": "Write a follow-up",
       "systemPrompt": "Write a short email using only the supplied notes. Keep open questions separate from decisions.",
-      "userPrompt": "Draft a follow-up from these notes.",
-      "task": { "workflow": "draft", "context": "none", "parameters": [] }
+      "userPrompt": "Write a follow-up from these notes.",
+      "task": { "workflow": "ask", "parameters": [] }
     }
   ]
 }

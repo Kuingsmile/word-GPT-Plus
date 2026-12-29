@@ -39,27 +39,13 @@
       <div class="field-grid">
         <label>{{ ui('Reply language') }} <input v-model="settings.replyLanguage" maxlength="128" /></label>
         <label
-          >{{ reviewText.mode }}
+          >{{ ui('Insertion preference') }}
           <select v-model="settings.insertionMode" :aria-label="ui('Insertion preference')">
-            <option v-for="(label, value) in reviewText.modes" :key="value" :value="value">{{ label }}</option>
+            <option v-for="(label, value) in positions" :key="value" :value="value">{{ ui(label) }}</option>
+            <option value="none">{{ ui('Show insertion options only') }}</option>
           </select></label
         >
-        <label
-          >{{ ui('Agent step limit (1–{0})', agentCeilings.steps) }}
-          <input
-            v-model.number="settings.maxIterations"
-            type="number"
-            min="1"
-            :max="agentCeilings.steps"
-            step="1"
-            required
-            :aria-invalid="!validStepLimit"
-            :aria-describedby="validStepLimit ? undefined : 'step-limit-error'"
-        /></label>
       </div>
-      <p v-if="!validStepLimit" id="step-limit-error" role="alert" class="fine">
-        {{ ui('Enter a whole number from 1 to {0}.', agentCeilings.steps) }}
-      </p>
       <details class="disclosure">
         <summary>{{ ui('Prompts and recipes') }}</summary>
         <div class="field-grid">
@@ -82,19 +68,12 @@
         </div>
         <label
           >{{ ui('Default system instructions') }}
-          <textarea v-model="settings.defaultSystemPrompt" maxlength="16384" />
+          <textarea v-model="settings.defaultSystemPrompt" />
         </label>
-        <label
-          >{{ ui('Default user prompt') }} <textarea v-model="settings.defaultUserPrompt" maxlength="16384" />
-        </label>
+        <label>{{ ui('Default user prompt') }} <textarea v-model="settings.defaultUserPrompt" /></label>
       </details>
       <div class="button-row">
-        <button
-          type="button"
-          class="btn-primary"
-          :disabled="!validStepLimit"
-          @click="act(savePreferences, ui('Preferences saved.'))"
-        >
+        <button type="button" class="btn-primary" @click="act(savePreferences, ui('Preferences saved.'))">
           {{ ui('Save preferences') }}
         </button>
       </div>
@@ -112,11 +91,7 @@
       <p v-else class="fine">{{ ui('No saved conversations yet.') }}</p>
       <template v-for="c in data.conversations.filter(item => item.id === historyId)" :key="c.id">
         <p class="fine">
-          {{
-            ui(
-              'History only. No active document, pending run or accepted proposal. Viewing or branching cannot apply edits.',
-            )
-          }}
+          {{ ui('Reopen a conversation or branch from a reply to continue chatting.') }}
         </p>
         <ol class="session-preview">
           <li v-for="t in c.conversation.turns" :key="t.id">
@@ -147,21 +122,6 @@
     <section v-show="section === 'Backups'" class="panel">
       <h3 class="panel-title">{{ ui('Backups') }}</h3>
       <div class="panel-body">
-        <div class="capacity">
-          <label for="workspace-capacity">
-            {{ ui('Workspace capacity · {0}% used', repository.capacity.percent) }}
-          </label>
-          <progress id="workspace-capacity" max="100" :value="repository.capacity.percent" />
-          <p class="fine">
-            {{
-              ui(
-                '{0} of {1} chats. Capacity also depends on total text and record count.',
-                repository.capacity.rows,
-                repository.capacity.maxRows,
-              )
-            }}
-          </p>
-        </div>
         <button
           v-if="controller.chatView?.conversation.turns.length"
           type="button"
@@ -189,11 +149,7 @@
             @change="importData"
         /></label>
         <p class="fine">
-          {{
-            ui(
-              'Choose a backup from this version (up to 2 MiB). Import merges records and rejects duplicates. Only an empty workspace adopts imported preferences. Saved history cannot run tools or apply edits.',
-            )
-          }}
+          {{ ui('Imports merge records and reject duplicate IDs. An empty workspace also imports preferences.') }}
         </p>
       </div>
     </section>
@@ -217,16 +173,16 @@
 </template>
 
 <script setup lang="ts">
-import { agentCeilings, emptyWorkspace, limits, type Settings } from '@word-gpt-plus/core'
-import { computed, defineAsyncComponent, nextTick, onUnmounted, ref, shallowRef, toRaw, watch } from 'vue'
+import { emptyWorkspace, type Settings } from '@word-gpt-plus/core'
+import { defineAsyncComponent, nextTick, onUnmounted, ref, shallowRef, toRaw, watch } from 'vue'
 
 import AppIcon from './AppIcon.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import type { ConversationController } from './conversation-controller.ts'
 import type { StorageMode, WorkspaceRepository } from './data/repository.ts'
 import { downloadChat, downloadText } from './downloads.ts'
-import { reviewMessages } from './locales/review.ts'
 import { taskName } from './locales/tasks.ts'
+import { positions } from './locales/word.ts'
 import { useUiLanguage } from './ui-language.ts'
 
 const { language, ui, statusText, valueText } = useUiLanguage()
@@ -252,11 +208,6 @@ watch(section, value => {
 const data = shallowRef(emptyWorkspace())
 const recipes = shallowRef(repository.recipes)
 const settings = ref<Settings>(structuredClone(data.value.settings))
-const validStepLimit = computed(() => {
-  const value = settings.value.maxIterations
-  return Number.isInteger(value) && value >= 1 && value <= agentCeilings.steps
-})
-const reviewText = computed(() => reviewMessages(language.value))
 const mode = ref<StorageMode>('opening')
 const failure = ref<WorkspaceRepository['failure']>(null)
 const storageMessages = {
@@ -307,7 +258,6 @@ function refresh(): void {
         if (JSON.stringify(settings.value[key]) !== JSON.stringify(previousSettings[key]))
           Reflect.set(next, key, structuredClone(toRaw(settings.value[key])))
     }
-    next.maxIterations = Math.min(next.maxIterations, agentCeilings.steps)
     settings.value = next
     previousSettings = structuredClone(savedSettings)
   }
@@ -315,11 +265,10 @@ function refresh(): void {
   failure.value = repository.failure
   backup.value = repository.hasCurrentBackup
   if (!data.value.conversations.some(c => c.id === historyId.value))
-    historyId.value = repository.session?.conversationId ?? ''
+    historyId.value = repository.activeConversationId ?? ''
 }
 function savePreferences(): Promise<void> {
   const draft = structuredClone(toRaw(settings.value))
-  if (!validStepLimit.value) throw new Error('invalid_step_limit')
   const patch: Partial<Settings> = {}
   for (const key of Object.keys(draft) as (keyof Settings)[])
     if (!previousSettings || JSON.stringify(draft[key]) !== JSON.stringify(previousSettings[key]))
@@ -363,11 +312,10 @@ async function importData(event: Event): Promise<void> {
   if (!file) return
   await act(
     async () => {
-      if (file.size > limits.jsonBytes) throw new Error('file_too_large')
       await controller.importWorkspace(await file.text())
     },
     'Workspace imported. Enter any required API keys in Connection.',
-    'Import failed. Check storage, the 2 MiB limit and duplicate records. Only backups from this version are supported.',
+    'Import failed. Check the backup format, storage and duplicate records.',
   )
   element.value = ''
 }

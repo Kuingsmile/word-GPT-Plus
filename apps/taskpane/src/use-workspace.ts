@@ -62,10 +62,7 @@ export function useWorkspace() {
   }
   function leavePage(): void {
     conversation.stop()
-    conversation.context.expire()
-    conversation.edits.revokeAuthority()
-    conversation.sources.clear()
-    void conversation.flush()
+    conversation.edits.clearOutline()
   }
   onMounted(() => {
     models.start()

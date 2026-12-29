@@ -1,44 +1,21 @@
-import {
-  type Cancellation,
-  ContextFailure,
-  type EditExecutionPort,
-  ExecutionFailure,
-  type InvalidationReason,
-  type ProposalReadPort,
-  type StructuralWordPort,
-} from '@word-gpt-plus/core'
+import { type Cancellation, ContextFailure, type EditExecutionPort, type StructuralWordPort } from '@word-gpt-plus/core'
 
-import { documentAccess } from './capabilities.ts'
-import type { OfficeReport } from './types.ts'
+type DocumentPort = StructuralWordPort & EditExecutionPort
 
-type DocumentPort = Required<StructuralWordPort & ProposalReadPort & EditExecutionPort>
-
-/** Capability inspection can advertise scopes without loading the Word reader or
- * writer. Only a new read may start a session. Navigation, edits and recovery
- * always need the existing session that acquired the document witnesses. */
-export function lazyDocument(report: OfficeReport, create: () => Promise<DocumentPort>): DocumentPort {
-  const access = documentAccess(report)
+/** A first insert or metadata request can open the adapter without a prior document read. */
+export function lazyDocument(create: () => Promise<DocumentPort>): DocumentPort {
   let active: DocumentPort | undefined
   let opening: Promise<DocumentPort> | undefined
   let disposed = false
-  let epoch = 0
-  const listeners = new Set<(reason?: InvalidationReason) => void>()
-  function invalidate(reason?: InvalidationReason) {
-    epoch++
-    for (const listener of listeners) listener(reason)
-  }
-  async function acquire<T>(signal: Cancellation, read: (port: DocumentPort) => Promise<T>): Promise<T> {
-    if (signal.aborted) throw new ContextFailure('cancelled')
-    if (disposed || !access.supportedScopes.length) throw new ContextFailure('context_unavailable')
-    if (active) return read(active)
-    const current = epoch
+  async function acquire(signal: Cancellation) {
+    if (disposed || signal.aborted) throw new ContextFailure('cancelled')
+    if (active) return active
     opening ??= create()
       .then(port => {
         if (disposed) {
           port.dispose()
-          throw new ContextFailure('context_stale')
+          throw new ContextFailure('cancelled')
         }
-        port.subscribeInvalidation(invalidate)
         active = port
         return port
       })
@@ -46,66 +23,38 @@ export function lazyDocument(report: OfficeReport, create: () => Promise<Documen
         opening = undefined
       })
     const port = await opening
-    if (signal.aborted) throw new ContextFailure('cancelled')
-    if (disposed || epoch !== current) throw new ContextFailure('context_stale')
-    return read(port)
-  }
-  function live() {
-    if (!active || disposed) throw new ContextFailure('context_stale')
-    return active
+    if (disposed || signal.aborted) throw new ContextFailure('cancelled')
+    return port
   }
   return {
     adapterKind: 'production',
-    ...access,
-    readProperties(signal) {
-      return acquire(signal, port => port.readProperties(signal))
+    async readContext(signal) {
+      return (await acquire(signal)).readContext(signal)
     },
-    readComments(scope, signal, budget) {
-      return acquire(signal, port => port.readComments(scope, signal, budget))
+    async read(request, signal) {
+      return (await acquire(signal)).read(request, signal)
     },
-    read(scope, query, signal) {
-      return acquire(signal, port => port.read(scope, query, signal))
+    async inspectTable(request, signal) {
+      return (await acquire(signal)).inspectTable(request, signal)
     },
-    readForProposal(scope, query, signal, local) {
-      return acquire(signal, port => port.readForProposal(scope, query, signal, local))
+    async readProperties(signal) {
+      return (await acquire(signal)).readProperties(signal)
     },
-    async assertFresh(...args) {
-      return live().assertFresh(...args)
+    async readComments(request, signal) {
+      return (await acquire(signal)).readComments(request, signal)
     },
-    async assertPlanningFresh(...args) {
-      return live().assertPlanningFresh(...args)
+    async navigate(id, signal, position) {
+      return (await acquire(signal)).navigate(id, signal, position)
     },
-    async navigate(...args) {
-      return live().navigate(...args)
+    async apply(edit, signal) {
+      return (await acquire(signal)).apply(edit, signal)
     },
-    async navigateHeading(...args) {
-      return live().navigateHeading(...args)
-    },
-    async withExecution(...args) {
-      if (disposed || !active) throw new ExecutionFailure('stale_target')
-      return active.withExecution(...args)
-    },
-    async withRecovery(...args) {
-      if (disposed || !active) throw new ExecutionFailure('recovery_unavailable')
-      return active.withRecovery(...args)
-    },
-    releaseSession(session) {
-      active?.releaseSession(session)
-    },
-    subscribeInvalidation(listener) {
-      if (!disposed) listeners.add(listener)
-      return () => listeners.delete(listener)
-    },
-    invalidate() {
-      if (active) active.invalidate()
-      else invalidate()
+    releaseTargets() {
+      active?.releaseTargets()
     },
     dispose() {
-      if (disposed) return
       disposed = true
-      if (active) active.dispose()
-      else invalidate()
-      listeners.clear()
+      active?.dispose()
       active = undefined
     },
   }

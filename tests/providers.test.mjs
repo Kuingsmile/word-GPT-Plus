@@ -224,7 +224,7 @@ for (const [kind, response] of Object.entries({
       )
   })
 }
-test('Upstream status and bounded JSON errors never include the response body or cause automatic retries', async t => {
+test('Upstream status and large JSON errors never include the response body or cause automatic retries', async t => {
   for (const [status, code, expected] of [
     [401, 'invalid_api_key', 'auth'],
     [403, 'permission_denied', 'forbidden'],
@@ -240,7 +240,8 @@ test('Upstream status and bounded JSON errors never include the response body or
     const { provider, requests } = setup(
       t,
       'compatible_chat',
-      () => new Response(JSON.stringify({ error: { code, message: 'upstream private text' } }), { status }),
+      () =>
+        new Response(JSON.stringify({ error: { message: 'upstream private text'.repeat(1000), code } }), { status }),
     )
     const events = await Array.fromAsync(provider.stream(invocation()))
     assert.equal(events.at(-1).errorCode, expected, String(status))
@@ -249,11 +250,10 @@ test('Upstream status and bounded JSON errors never include the response body or
     assert.doesNotMatch(JSON.stringify(events), /private text|inert-test-token/)
   }
 })
-test('Malformed, oversized and truncated streams cannot be mistaken for completed text', async t => {
+test('Malformed and truncated streams cannot be mistaken for completed text', async t => {
   for (const response of [
     () => new Response('<html>Gateway error</html>', { headers: { 'Content-Type': 'text/html' } }),
     () => new Response(new Uint8Array([0xc3, 0x28]), { headers: { 'Content-Type': 'text/event-stream' } }),
-    () => new Response('x'.repeat(1048577), { headers: { 'Content-Type': 'text/event-stream' } }),
     () => sse([{ choices: [{ index: 0, delta: { content: 'cut off' }, finish_reason: null }] }]),
   ]) {
     const { provider } = setup(t, 'compatible_chat', response)
@@ -273,6 +273,75 @@ test('Malformed, oversized and truncated streams cannot be mistaken for complete
   const events = await Array.fromAsync(provider.stream(invocation()))
   assert.equal(events.at(-1).type, 'failed')
 })
+test('A valid response larger than one MiB streams to completion', async t => {
+  const content = '汉字'.repeat(200000)
+  const { provider } = setup(t, 'compatible_chat', () =>
+    sse([
+      { choices: [{ index: 0, delta: { content }, finish_reason: null }] },
+      { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+    ]),
+  )
+  const events = await Array.fromAsync(provider.stream(invocation()))
+  assert.equal(events.at(-1).type, 'completed')
+  assert.equal(
+    events
+      .filter(e => e.type === 'text_delta')
+      .map(e => e.text)
+      .join('').length,
+    content.length,
+  )
+})
+for (const kind of ['compatible_chat', 'openai_responses']) {
+  test(kind + ' streams a batch of 75 tool calls and preserves opaque call IDs', async t => {
+    const ids = Array.from({ length: 75 }, (_, index) => 'batch:' + index + '.' + 'x'.repeat(260))
+    const name = 'read_document'
+    const { provider } = setup(t, kind, () => {
+      if (kind === 'compatible_chat') {
+        const tool_calls = ids.map((id, index) => ({
+          index,
+          type: 'function',
+          id,
+          function: { name, arguments: '{}' },
+        }))
+        return sse([{ choices: [{ index: 0, delta: { tool_calls }, finish_reason: 'tool_calls' }] }])
+      }
+      const output = ids.map((call_id, i) => ({
+        id: 'fc_' + i,
+        type: 'function_call',
+        call_id,
+        name,
+        arguments: '{}',
+        status: 'completed',
+      }))
+      return sse(
+        [
+          ...output.flatMap((item, output_index) => [
+            {
+              type: 'response.output_item.added',
+              output_index,
+              item: { ...item, arguments: '', status: 'in_progress' },
+            },
+            { type: 'response.function_call_arguments.delta', output_index, delta: '{}' },
+            { type: 'response.output_item.done', output_index, item },
+          ]),
+          { type: 'response.completed', response: { output } },
+        ],
+        true,
+      )
+    })
+    const request = invocation()
+    request.tools = [
+      { name, description: 'Read Word', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
+    ]
+    const events = await Array.fromAsync(provider.stream(request, undefined, 'tools'))
+    assert.equal(events.at(-1).finishReason, 'tool_calls')
+    assert.deepEqual(
+      events.filter(e => e.type === 'tool_call_delta' && e.name === name).map(e => e.callId),
+      ids,
+    )
+  })
+}
+
 test('Response validation preserves multi-byte Unicode split between network packets', async () => {
   const bytes = new TextEncoder().encode('A𠮷你🙂B')
   let cursor = 0
@@ -345,7 +414,7 @@ test('An aborted request settles once, releases transport state, and never retri
   )
   assert.equal(requests.length, 1)
 })
-test('Native continuation requires an exact transcript prefix and expires or releases on demand', async t => {
+test('Native continuation reuses an exact transcript prefix until released or replaced', async t => {
   let clock = Date.parse(at)
   const { provider, requests } = setup(t, 'compatible_chat', chatResponse, { clock: () => clock })
   const state = events => events.find(e => e.type === 'provider_state')?.stateId
@@ -364,7 +433,7 @@ test('Native continuation requires an exact transcript prefix and expires or rel
   assert.equal(provider.canContinue(first), false)
   assert.equal(provider.canContinue(second), true)
   clock += 900001
-  assert.equal(provider.canContinue(second), false)
+  assert.equal(provider.canContinue(second), true)
   const third = state(await Array.fromAsync(provider.stream(invocation())))
   provider.release(third)
   assert.equal(provider.canContinue(third), false)
@@ -373,21 +442,20 @@ test('Native continuation requires an exact transcript prefix and expires or rel
   const cleared = await Array.fromAsync(provider.stream(invocation()))
   assert.equal(cleared.at(-1).errorCode, 'forbidden')
 })
-test('Small models admit long ASCII prompts and reject oversized multibyte prompts before dispatch', async t => {
+test('Large ASCII and multibyte prompts are sent without estimated context cutoffs', async t => {
   const { provider, requests } = setup(t, 'compatible_chat', chatResponse, {
     generation: { capabilities: { ...generation.capabilities, contextTokens: 8192 } },
   })
   const run = text => Array.fromAsync(provider.stream(invocation([turn(0, 'user', text)])))
   assert.equal((await run('x'.repeat(12_000))).at(-1).type, 'completed')
-  assert.equal((await run('字'.repeat(4_000))).at(-1).errorCode, 'context_limit')
-  assert.equal(requests.length, 1)
+  assert.equal((await run('字'.repeat(800000))).at(-1).type, 'completed')
+  assert.equal(requests.length, 2)
 })
 
-test('Unknown destinations, oversized context and unavailable tools fail before dispatch', async t => {
+test('Unknown destinations and unavailable parameters fail before dispatch', async t => {
   const { provider, requests } = setup(t, 'compatible_chat', chatResponse)
   const calls = [
     { ...invocation(), endpointId: 'other' },
-    invocation([turn(0, 'user', '字'.repeat(12000))]),
     { ...invocation(), parameters: { temperature: 1 } },
   ]
   for (const request of calls) assert.equal((await Array.fromAsync(provider.stream(request))).at(-1).type, 'failed')
@@ -427,10 +495,14 @@ test('Ollama discovery accepts explicit loopback origins and drops malformed mod
   assert.equal(calls, 0)
   assert.deepEqual(await listOllamaModels('http://[::1]:11434/api/', signal, get), ['A', 'local:8b'])
   assert.equal(calls, 1)
-  await assert.rejects(
-    listOllamaModels('http://localhost:11434', signal, async () =>
-      Response.json({ models: [], large: 'a'.repeat(530000) }),
+  assert.deepEqual(
+    await listOllamaModels('http://localhost:11434', signal, async () =>
+      Response.json({ models: [{ name: 'large' }], extra: 'a'.repeat(530000) }),
     ),
+    ['large'],
+  )
+  await assert.rejects(
+    listOllamaModels('http://localhost:11434', signal, async () => Response.json({ models: 'bad' })),
     /protocol/,
   )
 })

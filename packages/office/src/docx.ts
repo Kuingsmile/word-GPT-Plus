@@ -60,18 +60,20 @@ function isEmpty(block: Block): boolean {
 }
 function formatBlock(block: Block): Block {
   if (block.type !== 'table') return block
-  const weights = block.widths.map((_, i) =>
-    Math.max(
-      6,
-      ...block.rows.map(row => {
-        const value = row[i]!.map(run => run.text).join('')
-        return Math.min(
-          32,
-          [...value].reduce((size, c) => size + (c.codePointAt(0)! > 255 ? 2 : 1), 0),
-        )
-      }),
-    ),
-  )
+  const weights = block.widths.map((_, i) => {
+    let widest = 6
+    for (const row of block.rows) {
+      let width = 0
+      for (const run of row[i]!) {
+        for (const char of run.text) {
+          width += char.codePointAt(0)! > 255 ? 2 : 1
+          if (width >= 32) return 32
+        }
+      }
+      widest = Math.max(widest, width)
+    }
+    return widest
+  })
   const total = weights.reduce((a, b) => a + b, 0)
   const min = Math.min(960, Math.floor(4680 / weights.length))
   const remaining = 9360 - min * weights.length
@@ -80,7 +82,7 @@ function formatBlock(block: Block): Block {
   return { ...block, widths }
 }
 /** Build a macro-free document from validated new content only. No Word session, archive or credentials. */
-export function buildDraftDocx(content: RichContent, format: ContentFormat = 'plain'): Uint8Array<ArrayBuffer> {
+export function buildDocx(content: RichContent, format: ContentFormat = 'plain'): Uint8Array<ArrayBuffer> {
   const files: Record<string, Uint8Array> = {}
   const overrides: string[] = []
   const encoder = new TextEncoder()

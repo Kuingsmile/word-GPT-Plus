@@ -1,39 +1,33 @@
-import { ContextFailure, type ContextScope } from '@word-gpt-plus/core'
+import { type AgentRead, ContextFailure, type ContextScope } from '@word-gpt-plus/core'
 
-type StoryScope = Exclude<ContextScope['mode'], 'selection' | 'document'>
+export function storyScope(request: AgentRead): ContextScope {
+  return request.scope ?? (request.section ? 'section' : 'document')
+}
 
-/** Read only collection metadata up to the requested ordinal. Never follow a null proxy or fetch
- * the text of intermediate sections/notes. Check the root again before sharing or reviewing. */
 export async function readStoryBody(
-  document: Word.Document,
-  scope: ContextScope,
+  host: Word.Document,
+  request: AgentRead,
   sync: () => Promise<void>,
 ): Promise<Word.Body> {
-  const mode = scope.mode
-  if (mode === 'document' || mode === 'selection') throw new ContextFailure('context_unavailable')
-  if (mode === 'footnote' || mode === 'endnote') {
-    const notes = mode === 'footnote' ? document.body.footnotes : document.body.endnotes
-    if (!notes || typeof notes.load !== 'function') throw new ContextFailure('context_unavailable')
-    notes.load({ type: true, $top: scope.note + 1 })
+  const scope = storyScope(request)
+  if (scope === 'document') return host.body
+  if (scope === 'selection') return host.getSelection().parentBody
+  if (scope === 'footnote' || scope === 'endnote') {
+    const notes = scope === 'footnote' ? host.body.footnotes : host.body.endnotes
+    const number = request.note ?? 1
+    notes.load({ type: true, $top: number })
     await sync()
-    return atOrdinal(notes.items, scope.note).body
+    const note = notes.items[number - 1]
+    if (!note) throw new ContextFailure('context_empty')
+    return note.body
   }
-  const sections = document.sections
-  sections.load({ body: { type: true }, $top: scope.section + 1 })
+  const sections = host.sections
+  const number = request.section ?? 1
+  sections.load({ body: { type: true }, $top: number })
   await sync()
-  const section = atOrdinal(sections.items, scope.section)
-  if (mode === 'section') return section.body
-  const type = scope.variant === 'first' ? 'FirstPage' : scope.variant === 'even' ? 'EvenPages' : 'Primary'
-  return mode === 'header' ? section.getHeader(type) : section.getFooter(type)
-}
-
-function atOrdinal<T>(items: T[], ordinal: number): T {
-  if (items.length > ordinal + 1) throw new ContextFailure('context_limit')
-  const item = items[ordinal]
-  if (!item) throw new ContextFailure('context_empty')
-  return item
-}
-
-export function separateStory(mode: ContextScope['mode']): mode is StoryScope {
-  return mode !== 'selection' && mode !== 'document'
+  const section = sections.items[number - 1]
+  if (!section) throw new ContextFailure('context_empty')
+  if (scope === 'section') return section.body
+  const type = request.variant === 'first' ? 'FirstPage' : request.variant === 'even' ? 'EvenPages' : 'Primary'
+  return scope === 'header' ? section.getHeader(type) : section.getFooter(type)
 }

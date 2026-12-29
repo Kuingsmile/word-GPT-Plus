@@ -35,7 +35,6 @@ export async function* anthropicProtocol(r: ProtocolRequest): AsyncGenerator<Pie
     baseURL: r.profile.baseUrl,
     fetch: r.fetcher,
     maxRetries: 0,
-    timeout: 300_000,
     dangerouslyAllowBrowser: true,
     logLevel: 'off',
   })

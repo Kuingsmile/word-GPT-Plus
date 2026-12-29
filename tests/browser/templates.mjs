@@ -3,15 +3,15 @@ import { test } from 'node:test'
 
 import { strToU8, unzipSync, zipSync } from 'fflate'
 
-import { convertDraftDocument } from '../../packages/core/src/markdown.ts'
-import { buildDraftDocx } from '../../packages/office/src/docx.ts'
+import { convertNewContent } from '../../packages/core/src/markdown.ts'
+import { buildDocx } from '../../packages/office/src/docx.ts'
 import { w } from '../../packages/office/src/word-parts.ts'
 import { audit, button, label, openPane, openWord, screenshot } from './support.mjs'
 
 const styles = 'word/styles.xml'
 const effects = 'word/stylesWithEffects.xml'
 const main = 'word/document.xml'
-const parts = text => unzipSync(buildDraftDocx(convertDraftDocument(text, 'markdown'), 'markdown'))
+const parts = text => unzipSync(buildDocx(convertNewContent(text, 'markdown'), 'markdown'))
 const xml = (files, path) => Buffer.from(files[path]).toString()
 const file = (files, name = 'template.docx') => ({
   name,
@@ -143,7 +143,7 @@ test('The Chinese workflow lets a matching style inherit the template defaults a
   await button(page, 'Preferences').click()
   await label(page, 'Display language').selectOption('zh-cn')
   await button(page, '返回对话').click()
-  await button(page, '添加参考来源和工具').click()
+  await button(page, '添加参考资料和工具').click()
   await button(page, '套用 DOCX 模板').click()
   const source = parts('正文')
   source[styles] = strToU8(`<w:styles xmlns:w="${w}">

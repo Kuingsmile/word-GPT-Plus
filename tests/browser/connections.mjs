@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { test } from 'node:test'
 
-import { audit, button, connect, label, mockChat, openPane, screenshot, send } from './support.mjs'
+import { audit, button, connect, label, mockChat, openPane, openWord, screenshot, send } from './support.mjs'
 
 test('Switching models on the same provider keeps the conversation without a blocking prompt', async t => {
   const page = await openPane(t)
@@ -65,8 +65,11 @@ test('Local Ollama discovery is opt-in, limited to the chosen server and never s
   assert.deepEqual(requests, ['GET'])
 })
 
-test('Loopback HTTP streams Ollama over a real socket without cookies, credentials or a referrer', async t => {
-  const page = await openPane(t)
+test('Loopback HTTP streams Ollama with Word context over a real socket while the selection changes', async t => {
+  const page = await openWord(t)
+  await page.evaluate(() => {
+    globalThis.wordTest.selection = [8, 14]
+  })
   const origin = new URL(page.url()).origin
   const received = []
   const finish = Promise.withResolvers()
@@ -122,6 +125,10 @@ test('Loopback HTTP streams Ollama over a real socket without cookies, credentia
   await label(page, 'Message').press('Enter')
   await page.getByText('Local 🌍', { exact: true }).first().waitFor()
   await button(page, 'Stop response').waitFor()
+  await page.evaluate(() => {
+    globalThis.wordTest.selection = [0, 4]
+    globalThis.wordTest.notify()
+  })
   finish.resolve()
   await page.getByText('Local 🌍 reply', { exact: true }).first().waitFor()
   await button(page, 'Copy response').waitFor()
@@ -139,6 +146,8 @@ test('Loopback HTTP streams Ollama over a real socket without cookies, credentia
   assert.equal(body.model, 'offline:1b')
   assert.equal(body.stream, true)
   assert.match(body.messages.at(-1).content, /测试请求/)
+  assert.match(body.messages.at(-1).content, /Ship on Monday\./)
+  assert.match(body.messages.at(-1).content, /Current selection\s+Monday/)
 })
 
 test('Authentication failures keep the request editable without exposing provider diagnostics or replaying it', async t => {
@@ -167,4 +176,44 @@ test('Authentication failures keep the request editable without exposing provide
   await button(page, 'Save and use model').click()
   assert.equal(await label(page, 'Message').inputValue(), 'A prompt to recover')
   assert.equal(attempts, 1)
+})
+
+test('A switch from Chat Completions to Ollama continues the chat with the same references', async t => {
+  const page = await openWord(t)
+  await connect(page)
+  await mockChat(page, ['First answer'])
+  await button(page, 'Add references and tools').click()
+  await button(page, 'References').click()
+  await label(page, 'Paste text').fill('Attached notes for the new model')
+  await button(page, 'Add reference').click()
+  await button(page, 'Close').click()
+  await send(page, 'Continue this project')
+  const requests = []
+  await page.route('http://127.0.0.1:11434/api/chat', route => {
+    requests.push(route.request().postDataJSON())
+    return route.fulfill({
+      contentType: 'application/x-ndjson',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      body:
+        JSON.stringify({ model: 'local:1b', message: { role: 'assistant', content: 'Second answer' }, done: true }) +
+        '\n',
+    })
+  })
+  await button(page, 'Connection').click()
+  await label(page, 'Saved models').selectOption('')
+  await label(page, 'Provider').selectOption('ollama')
+  await label(page, 'Endpoint base URL').fill('http://127.0.0.1:11434')
+  await label(page, 'Model name').fill('local:1b')
+  await button(page, 'Save and use model').click()
+  await button(page, 'References · 1 selected').waitFor()
+  await send(page, 'What changed?')
+  const messages = requests[0].messages.filter(message => message.role !== 'system')
+  assert.deepEqual(
+    messages.slice(0, -1).map(m => m.content),
+    ['Continue this project', 'First answer'],
+  )
+  assert.match(messages.at(-1).content, /What changed\?/)
+  assert.match(messages.at(-1).content, /Ship on Monday/)
+  assert.match(messages.at(-1).content, /Attached notes for the new model/)
+  assert.equal(await page.getByRole('checkbox', { name: /Include earlier messages/ }).count(), 0)
 })

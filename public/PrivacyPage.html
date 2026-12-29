@@ -17,16 +17,16 @@
           <li>Settings, model profiles, recipes, installed packs, saved conversations and edit receipts use IndexedDB in this browser or Word profile. Memory-only recovery keeps new work in the open pane.</li>
           <li>On self-hosted sites, opening Writing tasks checks the same site for a team prompt pack using your site session. The site controls who can download the pack. The check sends no document text or model key. When you send a message, the chosen instructions go to your model and can appear in saved chats and backups.</li>
           <li>New profiles keep the API key in memory by default. Choosing “Remember API key on this device” saves it in IndexedDB. Existing saved keys remain there until you clear that option and save, or remove the profile. Scripts running on the add-in origin can read saved keys.</li>
-          <li>When you send a message, the provider receives your request, relevant conversation history, approved text or tool results and the API key it requires. The provider handles submitted content under its own policy. Start a new chat to leave earlier messages behind.</li>
-          <li>Previews read Word locally. Send shares excerpts from the selected range. Sharing all paragraph text requires a new local preview before each request. Messages from other providers or imports stay local unless you choose to include them.</li>
-          <li>Agent enables supported tools by default. With a Word range selected, tools can send text, cell values, comments and document properties to the model. Review Enabled tools before sending. Agent asks before applying changes unless you choose to auto-apply eligible plain text edits.</li>
-          <li>Unsent messages and manual draft revisions stay in the pane. Saved messages, answers and short tool summaries may contain private information such as search terms or document titles.</li>
-          <li>Local files and pasted references stay in the current chat session. Opening a file does not upload it. Review the extracted text, including any content hidden by Word display settings. The provider receives the titles and excerpts you approve.</li>
+          <li>When you send a message, the selected provider receives your request, the conversation history and any required API key. History includes completed messages from other providers and imported chats. Start a new chat to leave previous messages behind.</li>
+          <li>In Word, each message includes the full document body and any selected text by default. Clear “Include current document” to omit this automatic attachment.</li>
+          <li>Agent can read Word text, cell values, comments and document properties, send tool results to the model and edit Word directly. These tools remain available with automatic attachment off. Choose Ask for chat without tool calls. Use Word’s Undo to reverse edits.</li>
+          <li>Files and pasted references are read locally and selected automatically. In Ask and Agent, sending a message includes the titles and full extracted text of selected references. Deselect or remove any you want to omit. The extracted text can include content hidden by Word display settings.</li>
+          <li>Unsent messages and reference files stay in the current pane. Saved messages, replies and tool summaries can contain personal information such as search terms and document titles.</li>
           <li>Apply DOCX template processes both files locally and releases them when you close the tool. The downloaded copy retains the destination document’s comments, metadata and embedded content. Check it before sharing.</li>
           <li>Test connection sends a sample request to the configured model. List installed models requests the model list from the selected local Ollama server.</li>
           <li>Office.js, the static host and model providers each have their own privacy and logging policies.</li>
         </ul>
-        <p>Use Preferences → Backups to export or import a workspace. Backups exclude saved API keys. Keep backups, downloaded chats and drafts private. Download manual draft revisions before closing the pane. Enter your API keys again when setting up a new host.</p>
+        <p>Use Preferences → Backups to export or import a workspace. Backups exclude saved API keys. Keep backups, downloaded chats and Word files private. Enter your API keys again when setting up a new host.</p>
         <p>This build reads compatible WordGPTPlus workspaces in the same browser or Word profile and site. Older builds may reject newly saved records. Export a backup before updating. Data and keys in separate stores from earlier versions remain there.</p>
       </section>
       <section id="chinese" lang="zh-CN" aria-labelledby="chinese-title">
@@ -36,16 +36,16 @@
           <li>设置、模型配置、任务、已安装的任务包、对话和编辑回执保存在当前 Word 或浏览器配置的 IndexedDB 中。选择仅内存恢复后，新增内容仅保留在当前窗格中。</li>
           <li>在自托管站点上，打开“写作任务”时会使用当前站点会话向同一站点请求团队提示词包。站点控制下载权限。检查时不会发送文档内容或模型密钥。发送消息时，所选指令会发给模型，也可能保存在对话和备份中。</li>
           <li>新配置默认只在内存中保存 API 密钥。勾选“在此设备上记住 API 密钥”后会将密钥保存到 IndexedDB。已保存的密钥会保留，直到您取消勾选并保存，或移除该配置。加载项所在站点的脚本可读取已保存的密钥。</li>
-          <li>发送消息时，所选端点会收到请求、相关对话历史、已授权的文本或工具结果及所需的 API 密钥。提供商按其自身政策处理这些内容。新建对话可以避免带入之前的消息。</li>
-          <li>预览只在本地读取 Word。发送时会分享所选范围内的摘录。分享全部段落文本时，每次请求前都需要先在本地预览。其他提供商的消息和导入的历史消息默认保留在本地，除非你选择一并发送。</li>
-          <li>智能体默认开启受支持的工具。选定 Word 范围后，工具可向模型发送文本、单元格内容、批注和文档属性。发送前可查看“已启用工具”。智能体会在应用修改前请求确认，除非你选择自动应用符合条件的纯文本编辑。</li>
-          <li>未发送的消息和手动修改的草稿保留在当前窗格中。已保存的消息、回答和简短工具摘要可能包含搜索词、文档标题等私人信息。</li>
-          <li>本地文件和粘贴的参考资料暂存在当前对话中。打开文件不会上传文件。请核对提取的文本，包括可能被 Word 显示设置隐藏的内容。提供商会收到你批准的标题和摘录。</li>
+          <li>发送消息时，所选提供商会收到您的请求、对话历史及所需的 API 密钥。历史包括其他提供商的已完成消息和导入的聊天记录。新建对话可避免带入之前的消息。</li>
+          <li>在 Word 中，每次发送消息时默认附带文档正文全文和当前选中的文本。取消勾选“附带当前文档”可关闭自动附带功能。</li>
+          <li>智能体能读取 Word 中的文本、单元格、批注和文档属性，将工具结果发给模型，并直接修改文档。关闭自动附带功能后仍可使用这些工具。仅需聊天时请选择“提问”。要撤销修改，请使用 Word 的撤销功能。</li>
+          <li>文件和粘贴的参考资料在本地读取并自动选中。“提问”和“智能体”发送消息时都会附带所选参考资料的标题和提取出的全部文本。可以取消勾选或移除不需要的资料。提取的文本可能含有因 Word 显示设置而隐藏的内容。</li>
+          <li>未发送的消息和参考文件保留在当前窗格。已保存的消息、回复和工具摘要可能包含搜索词或文档标题等私人信息。</li>
           <li>“套用 DOCX 模板”在本机处理两个文件，关闭工具后即释放文件。下载的副本会保留待排版文档中的批注、元数据和嵌入内容，请在分享前核对。</li>
           <li>“测试连接”会向所选模型发送一条示例请求。“列出已安装的模型”会向指定的本机 Ollama 服务请求模型列表。</li>
           <li>Office.js、静态网站托管方和模型提供商分别适用各自的隐私与日志政策。</li>
         </ul>
-        <p>在“偏好设置 → 备份”中导出或导入工作区。备份不含已保存的 API 密钥。请妥善保管备份、下载的对话和草稿。请在关闭窗格前下载手动修改的草稿。更换部署后需要重新输入 API 密钥。</p>
+        <p>在“偏好设置 → 备份”中导出或导入工作区。备份不含已保存的 API 密钥。请妥善保管备份、下载的对话和 Word 文件。更换部署后需要重新输入 API 密钥。</p>
         <p>在同一站点和浏览器或 Word 用户配置下，此版本会打开已有且兼容的 WordGPTPlus 工作区。旧版本可能无法读取新版保存的记录，请在升级前导出备份。更早版本使用独立存储的数据与密钥仍保留在原处。</p>
       </section>
       <p><a href="/Support.html">Support / 支持</a> · <a href="https://github.com/Kuingsmile/word-GPT-Plus" rel="noreferrer">Project source and issue tracker / 项目源码与问题跟踪</a></p>

@@ -1,6 +1,5 @@
 import type { Settings } from '@word-gpt-plus/core'
 
-import { reviewMessages } from './review.ts'
 import { uiText, uiValue } from './ui.ts'
 
 type Language = Settings['language']
@@ -12,11 +11,10 @@ const fields: Record<string, [string, string]> = {
   page: ['Page', '页序'],
   keyword: ['Keyword', '关键词'],
   section: ['Section', '节'],
-  window: ['Window', '窗口'],
-  chunk: ['Chunk', '分组'],
-  chunkSize: ['Group size', '每组段数'],
-  nextWindow: ['Next window', '下一窗口'],
-  nextChunk: ['Next chunk', '下一分组'],
+  note: ['Note', '注释'],
+  variant: ['Variant', '类型'],
+  table: ['Table', '表格'],
+  officeCode: ['Word error', 'Word 错误'],
   matches: ['Matches', '匹配项'],
   row: ['Row', '行'],
   column: ['Column', '列'],
@@ -42,11 +40,11 @@ const fields: Record<string, [string, string]> = {
   version: ['Version', '版本'],
   status: ['Status', '状态'],
   outcome: ['Outcome', '结果'],
-  planningUnavailable: ['Preview unavailable', '无法预览'],
   code: ['Reason', '原因'],
   recovery: ['Next step', '下一步'],
 }
 const units: Record<string, [string, string]> = {
+  count: ['change', '项修改'],
   blocks: ['block', '个内容块'],
   comments: ['comment', '条批注'],
   changes: ['change', '项修改'],
@@ -56,26 +54,12 @@ const units: Record<string, [string, string]> = {
   characters: ['character', '个字符'],
   textCharacters: ['character', '个字符'],
 }
-const codes = new Set([
-  'scope',
-  'status',
-  'outcome',
-  'code',
-  'planningUnavailable',
-  'mode',
-  'format',
-  'list',
-  'position',
-])
+const codes = new Set(['scope', 'status', 'outcome', 'code', 'mode', 'format', 'list', 'position'])
 
 function fieldText(language: Language, key: string, value: unknown) {
   if (typeof value === 'string') {
     if (key === 'receiptId') return '#' + value.slice(-8)
     if (key === 'recovery') return uiText(language, value)
-    if (key === 'code') {
-      const messages = reviewMessages(language).codes
-      if (Object.hasOwn(messages, value)) return messages[value as keyof typeof messages]
-    }
     return codes.has(key) ? uiValue(language, value) : value
   }
   if (Array.isArray(value)) return value.filter(item => typeof item !== 'object').join(', ')
@@ -87,8 +71,6 @@ function fieldText(language: Language, key: string, value: unknown) {
 export function describeTool(language: Language, json: string): string {
   const zh = language === 'zh-cn'
   const data = JSON.parse(json) as Record<string, unknown>
-  const valueText = (value: string) => uiValue(language, value)
-  const labels = reviewMessages(language)
   const descriptions: string[] = []
   for (const [key, value] of Object.entries(data)) {
     if (
@@ -99,24 +81,7 @@ export function describeTool(language: Language, json: string): string {
       continue
     if ((key === 'count' && 'comments' in data) || (key === 'code' && value === 'ok')) continue
     if (key === 'pageBreak' && value === true) {
-      descriptions.push(labels.pageBreakAtStart)
-      continue
-    }
-    if (key === 'hasMore') {
-      if (value && !('nextWindow' in data || 'nextChunk' in data))
-        descriptions.push(zh ? '还有更多内容' : 'More available')
-      continue
-    }
-    if (key === 'coverage' && Array.isArray(value)) {
-      descriptions.push(...value.filter(v => typeof v === 'string').map(valueText))
-      continue
-    }
-    if (key === 'edits' && typeof value === 'object') {
-      const ops = labels.operations
-      for (const [name, n] of Object.entries(value)) {
-        if (Object.hasOwn(ops, name) && typeof n === 'number')
-          descriptions.push(ops[name as keyof typeof ops] + ' × ' + n)
-      }
+      descriptions.push(zh ? '段首分页' : 'Page break at start')
       continue
     }
     const unit = Object.hasOwn(units, key) ? units[key] : null

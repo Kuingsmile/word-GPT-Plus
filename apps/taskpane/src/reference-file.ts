@@ -1,5 +1,3 @@
-import { limits } from '@word-gpt-plus/core'
-
 import { readDocx } from './docx-files.ts'
 
 const wordNamespaces = new Set([
@@ -23,10 +21,8 @@ const containers = new Set([
   'fldSimple',
 ])
 
-/** Read WordprocessingML paragraph text. Never insert document nodes into the pane or follow a link.
- * This is an editable excerpt, not a rendering of Word's layout, fields or style inheritance.
- */
-function docxText(xml: string): string {
+/** Extract paragraph text locally. Yield to input while walking a long document. */
+async function docxText(xml: string, signal: AbortSignal): Promise<string> {
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('unsupported_xml')
   const document = new DOMParser().parseFromString(xml, 'application/xml')
   const root = document.documentElement,
@@ -41,55 +37,45 @@ function docxText(xml: string): string {
   const body = [...root.children].find(el => el.namespaceURI === ns && el.localName === 'body')
   if (!body) throw new Error('missing_body')
   const text: string[] = []
+  // An explicit stack also handles deeply nested content controls.
+  const pending: (Element | null)[] = [body]
   let visited = 0
-  function visit(element: Element, depth: number) {
-    if (++visited > 100_000 || depth > 64) throw new Error('document_size')
-    if (element.namespaceURI !== ns) return
-    const name = element.localName
-    if (name === 't') {
-      if (element.childElementCount === 0) text.push(element.textContent ?? '')
-      return
+  let lastYield = performance.now()
+  while (pending.length) {
+    if (++visited % 2048 === 0 && performance.now() - lastYield > 12) {
+      await new Promise(resolve => setTimeout(resolve, 0))
+      if (signal.aborted) throw new Error('cancelled')
+      lastYield = performance.now()
     }
+    const element = pending.pop()
+    if (!element) {
+      text.push('\n')
+      continue
+    }
+    if (element.namespaceURI !== ns) continue
+    const name = element.localName
+    if (name === 't' && !element.childElementCount) text.push(element.textContent ?? '')
     if (name === 'tab') text.push('\t')
     if (name === 'br' || name === 'cr') text.push('\n')
-    // Deleted text, field instructions, run properties, drawings and embedded objects are outside this allowlist.
-    if (!containers.has(name)) return
+    if (!containers.has(name)) continue
     if (
       name === 'r' &&
       (element.getElementsByTagNameNS(ns, 'vanish').length || element.getElementsByTagNameNS(ns, 'webHidden').length)
     )
-      return
-    for (const child of element.children) visit(child, depth + 1)
-    if (name === 'p') text.push('\n')
+      continue
+    if (name === 'p') pending.push(null)
+    for (let child = element.lastElementChild; child; child = child.previousElementSibling) pending.push(child)
   }
-  visit(body, 0)
   return text.join('').replace(/\n$/, '')
 }
 
-export function splitReferenceText(value: string): string[] {
-  if (!value.trim() || value.includes('\0')) throw new Error('unreadable_text')
-  const text = value.replace(/\r\n?/g, '\n')
-  const parts: string[] = []
-  let start = 0
-  while (start < text.length) {
-    let end = Math.min(text.length, start + limits.excerpt)
-    if (end < text.length) {
-      const paragraph = text.lastIndexOf('\n', end - 1)
-      if (paragraph >= start + limits.excerpt / 2) end = paragraph + 1
-      else if (/[\uD800-\uDBFF]/.test(text.charAt(end - 1))) end--
-    }
-    parts.push(text.slice(start, end))
-    start = end
-  }
-  return parts
-}
-
-export async function readReferenceFile(file: File, signal: AbortSignal): Promise<string[]> {
+export async function readReferenceFile(file: File, signal: AbortSignal): Promise<string> {
   const word = /\.docx$/i.test(file.name)
   if (!word && !/\.(?:txt|md|markdown)$/i.test(file.name)) throw new Error('unsupported_file')
-  if (!word && file.size > 1_048_576) throw new Error('file_size')
   const bytes = word ? (await readDocx(file, 'reference', signal))['word/document.xml']! : await file.arrayBuffer()
   if (signal.aborted) throw new Error('cancelled')
   const content = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-  return splitReferenceText(word ? docxText(content) : content)
+  const text = word ? await docxText(content, signal) : content
+  if (!text.trim() || text.includes('\0')) throw new Error('unreadable_text')
+  return text.replace(/\r\n?/g, '\n')
 }

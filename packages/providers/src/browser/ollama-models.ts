@@ -1,4 +1,4 @@
-import { EndpointProfileSchema, measureJson } from '@word-gpt-plus/core'
+import { EndpointProfileSchema } from '@word-gpt-plus/core'
 
 import { RequestDeadline } from '../request-deadline.ts'
 import { ProviderFailure, record } from '../shared.ts'
@@ -45,14 +45,11 @@ export async function listOllamaModels(
     }
     const reader = response.body.getReader()
     const decoder = new TextDecoder('utf-8', { fatal: true })
-    let total = 0,
-      text = ''
+    let text = ''
     try {
       while (true) {
         const chunk = await deadline.wait(reader.read())
         if (chunk.done) break
-        total += chunk.value.byteLength
-        if (total > 524288) throw new ProviderFailure('protocol')
         text += decoder.decode(chunk.value, { stream: true })
       }
       text += decoder.decode()
@@ -61,7 +58,6 @@ export async function listOllamaModels(
       reader.releaseLock()
     }
     const payload: unknown = JSON.parse(text)
-    measureJson(payload)
     const models: unknown = record(payload).models
     if (!Array.isArray(models)) throw new ProviderFailure('protocol')
     const names = new Set<string>()
@@ -69,7 +65,6 @@ export async function listOllamaModels(
       const row = record(model)
       const value = EndpointProfileSchema.shape.model.safeParse(row.model ?? row.name)
       if (value.success) names.add(value.data)
-      if (names.size >= 128) break
     }
     return [...names].sort()
   } catch (error) {

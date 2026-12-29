@@ -9,7 +9,7 @@ function cancelOnAbort(reader: ReadableStreamDefaultReader<Uint8Array>, signal?:
   return () => signal?.removeEventListener('abort', cancel)
 }
 
-/** SDKs receive bounded, valid UTF-8 only. Raw error bodies never enter SDK exceptions/loggers. */
+/** SDKs receive valid UTF-8 only. Raw error bodies never enter SDK exceptions/loggers. */
 export async function guardProviderResponse(
   response: Response,
   ollama: boolean,
@@ -23,18 +23,12 @@ export async function guardProviderResponse(
         decoder = new TextDecoder('utf-8', { fatal: true })
       const detach = cancelOnAbort(reader, signal)
       let text = '',
-        bytes = 0,
         code: ProviderFailure['code'] = response.status === 429 ? 'rate_limited' : 'invalid_request'
       try {
         while (true) {
           const next = await reader.read()
           if (next.done) {
             text += decoder.decode()
-            break
-          }
-          bytes += next.value.byteLength
-          if (bytes > 16384) {
-            text = ''
             break
           }
           text += decoder.decode(next.value, { stream: true })
@@ -82,8 +76,7 @@ export async function guardProviderResponse(
   const reader = response.body.getReader(),
     validator = new TextDecoder('utf-8', { fatal: true })
   const detach = cancelOnAbort(reader, signal)
-  let bytes = 0,
-    ended = false
+  let ended = false
   return new Response(
     new ReadableStream<Uint8Array>({
       async pull(controller) {
@@ -98,8 +91,6 @@ export async function guardProviderResponse(
             reader.releaseLock()
             return
           }
-          bytes += next.value.byteLength
-          if (bytes > 1048576) throw new ProviderFailure('protocol')
           if (next.value.byteLength) activity?.()
           validator.decode(next.value, { stream: true })
           controller.enqueue(next.value)

@@ -4,8 +4,9 @@ import { test } from 'node:test'
 import { PersistenceFailure, workspaceChanges } from '../apps/taskpane/src/data/backend.ts'
 import { ConversationSaves } from '../apps/taskpane/src/data/conversation-saves.ts'
 import { transcriptText } from '../apps/taskpane/src/downloads.ts'
+import { styleRecipes } from '../packages/core/src/organization.ts'
 import { emptyWorkspace, WorkspaceExportSchema } from '../packages/core/src/persistence.ts'
-import { decodeContract, measureJson } from '../packages/core/src/validation.ts'
+import { decodeContract } from '../packages/core/src/validation.ts'
 import { answer, transport, workspace } from './fixtures.mjs'
 
 test('Atomic workspace changes contain only touched records and always persist the initial settings', () => {
@@ -157,7 +158,7 @@ test('Backups restore old preferences, keep history inert, and reject collisions
   const b = await workspace(t)
   await b.pane.importWorkspace(JSON.stringify(backup))
   assert.equal(b.repo.settings.theme, 'system')
-  assert.equal(b.repo.session, null)
+  assert.equal(b.repo.activeConversationId, null)
   assert.equal(b.repo.data.conversations[0].origin, 'import')
   assert.equal(b.repo.data.conversations[0].conversation.archived, true)
   const before = b.repo.exportData()
@@ -180,6 +181,89 @@ test('Plain-text chat download contains visible messages without instructions, r
   assert.match(text, /user\nHello/)
   assert.match(text, /assistant\nHi there/)
   assert.ok(!text.includes('SENSITIVE SYSTEM TEXT'))
-  const exported = JSON.parse(repo.exportData())
-  assert.equal(measureJson(exported).bytes, Buffer.byteLength(repo.exportData()))
+  assert.deepEqual(decodeContract(WorkspaceExportSchema, repo.exportData()).data, repo.data)
+})
+
+test('A multi-megabyte chat survives save, export and import with legacy preferences', async t => {
+  const { pane, repo } = await workspace(t)
+  const prompt = '中文'.repeat(400000)
+  pane.setTransport(transport(answer('Done')))
+  await pane.send(prompt, 'ask')
+  const data = JSON.parse(repo.exportData())
+  data.data.settings.selectedRecipeId = 'builtin_draft'
+  data.data.settings.maxIterations = 12345
+  const restored = await workspace(t)
+  await restored.repo.importData(JSON.stringify(data))
+  assert.equal(restored.repo.selectedRecipe.task.workflow, 'ask')
+  assert.equal(restored.repo.data.conversations[0].conversation.turns[0].parts[0].text, prompt)
+  await assert.rejects(restored.repo.importData('{"invalid":true}'), { code: 'invalid_contract' })
+})
+
+test('Older task packs and edit receipts reopen with two chat workflows and no pending actions', async t => {
+  const { pane, repo } = await workspace(t)
+  pane.setTransport(transport(answer('Earlier answer')))
+  await pane.send('Original question', 'ask')
+  const backup = JSON.parse(repo.exportData())
+  const { data } = backup
+  data.settings.maxIterations = 0
+  const parameters = Array.from({ length: 12 }, (_, i) => ({
+    id: 'key_' + i,
+    label: 'Item ' + i,
+    value: 'x'.repeat(512),
+  }))
+  data.recipes = ['draft', 'propose', 'style'].map((workflow, i) => ({
+    schemaVersion: 1,
+    kind: 'stored_recipe',
+    id: 'personal_' + i,
+    revision: 1,
+    name: 'Recipe ' + i,
+    systemPrompt: 'Notes',
+    userPrompt: 'Rewrite',
+    origin: 'user',
+    sourceId: '',
+    task: { workflow, context: 'document', parameters, ...(workflow === 'style' ? { style: styleRecipes[0] } : {}) },
+  }))
+  const chat = data.conversations[0]
+  chat.outcomes[0].proposal = true
+  const fingerprint = 'sha256:' + '0'.repeat(64)
+  data.operations.push({
+    schemaVersion: 1,
+    kind: 'edit_execution_receipt',
+    id: 'legacy_edit',
+    conversationId: chat.id,
+    runId: 'run_1',
+    proposalId: 'old_proposal',
+    proposalVersion: 1,
+    contentFingerprint: fingerprint,
+    direction: 'apply',
+    parentReceiptId: null,
+    at: backup.exportedAt,
+    outcome: 'completed',
+    code: 'ok',
+    recovery: 'native_undo_or_saved_copy',
+    operations: [
+      {
+        changeId: 'change_1',
+        status: 'applied',
+        code: 'ok',
+        dispatched: true,
+        syncFailed: false,
+        before: fingerprint,
+        after: fingerprint,
+      },
+    ],
+  })
+  const restored = await workspace(t)
+  await restored.repo.importData(JSON.stringify(backup))
+  assert.deepEqual(
+    restored.repo.data.recipes.map(r => r.task.workflow),
+    ['ask', 'ask', 'ask'],
+  )
+  assert.equal(restored.repo.data.recipes.at(-1).task.style.id, styleRecipes[0].id)
+  assert.equal(restored.repo.data.recipes[0].task.parameters[11].value.length, 512)
+  await restored.pane.reopen(chat.id)
+  assert.equal(restored.pane.edits.receipt, null)
+  assert.equal(restored.repo.data.operations[0].id, 'legacy_edit')
+  assert.equal(restored.pane.running, false)
+  assert.equal(restored.pane.chatView.conversation.turns.at(-1).parts[0].text, 'Earlier answer')
 })

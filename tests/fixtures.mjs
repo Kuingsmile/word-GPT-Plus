@@ -33,7 +33,7 @@ export function transport(...streams) {
     calls,
     endpointId: 'endpoint',
     label: 'Test',
-    contextCeiling: { contextTokens: 32768, outputTokens: 1024 },
+    toolsSupported: true,
     async *stream(input, signal) {
       calls.push(input)
       let sequence = 0
@@ -61,4 +61,64 @@ export const answer = (text = 'Result') => [
   { type: 'text_delta', text },
   { type: 'completed', finishReason: 'stop' },
 ]
+export function word(overrides = {}) {
+  const writes = []
+  const reads = []
+  const navigated = []
+  return {
+    adapterKind: 'test',
+    writes,
+    reads,
+    navigated,
+    async readContext() {
+      return { body: 'Opening paragraph.\nConclusion.', selection: 'Conclusion.' }
+    },
+    async read(request) {
+      reads.push(request)
+      const scope = request.scope ?? 'document'
+      return {
+        scope,
+        blocks: [
+          {
+            targetId: 'target_' + reads.length,
+            type: 'paragraph',
+            ordinal: 0,
+            text: scope + ' text',
+            heading: 0,
+            path: [],
+            list: null,
+          },
+        ],
+      }
+    },
+    async navigate(id, signal, position) {
+      navigated.push({ id, position })
+    },
+    async readProperties() {
+      return { title: 'Document title', subject: 'Subject', category: 'Memo', keywords: '' }
+    },
+    async readComments({ scope }) {
+      return [{ content: 'Comment on ' + scope, resolved: false }]
+    },
+    async inspectTable({ table, row, column }) {
+      return {
+        targetId: 'cell_' + (table ?? 1),
+        text: 'Old cell',
+        row,
+        column,
+        rows: 1,
+        columns: 1,
+        cells: [['Old cell']],
+      }
+    },
+    async apply(edit) {
+      writes.push(edit)
+      return 1
+    },
+    releaseTargets() {},
+    dispose() {},
+    ...overrides,
+  }
+}
+
 export const messages = input => input.conversation.turns.flatMap(t => t.parts.map(p => p.text))

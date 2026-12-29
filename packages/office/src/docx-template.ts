@@ -29,7 +29,7 @@ export interface TemplateOptions {
 
 function parse(parts: Unzipped, path: string, name: string, ns?: string): Element {
   const data = parts[path]
-  if (!data || data.length > 2_097_152) throw new Error('document_part')
+  if (!data) throw new Error('document_part')
   const xml = new TextDecoder('utf-8', { fatal: true }).decode(data)
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('unsupported_xml')
   const doc = new DOMParser().parseFromString(xml, 'application/xml')
@@ -37,8 +37,7 @@ function parse(parts: Unzipped, path: string, name: string, ns?: string): Elemen
   if (
     root.localName !== name ||
     !(ns ? root.namespaceURI === ns : wordNamespaces.has(root.namespaceURI ?? '')) ||
-    doc.getElementsByTagName('parsererror').length ||
-    doc.getElementsByTagName('*').length > 100_000
+    doc.getElementsByTagName('parsererror').length
   )
     throw new Error('invalid_xml')
   return root
@@ -88,7 +87,6 @@ function readDocument(parts: Unzipped) {
 
 function encode(root: Element) {
   const bytes = new TextEncoder().encode(new XMLSerializer().serializeToString(root.ownerDocument))
-  if (bytes.length > 4_194_304) throw new Error('document_size')
   return bytes
 }
 
@@ -175,16 +173,18 @@ function updateStyles(source: Element, target: Element, examples: Map<string, Fo
 
   // Only follow inheritance shared by both files. Local IDs may differ at every level.
   const resolved = new Map<string, Formatting>()
-  function apply(id: string, depth = 0): Formatting {
+  const resolving = new Set<string>()
+  function apply(id: string): Formatting {
     const known = resolved.get(id)
     if (known) return known
-    if (depth > 64) throw new Error('invalid_style_chain')
+    if (resolving.has(id)) throw new Error('invalid_style_chain')
+    resolving.add(id)
     const { style, from } = pairs.get(id)!
     const base = attribute(child(style.el, 'basedOn'))
     const sourceBase = attribute(child(from.el, 'basedOn'))
     let inherited: Formatting | undefined
     if (!base && !sourceBase) inherited = props
-    else if (pairs.get(base)?.from.id === sourceBase) inherited = apply(base, depth + 1)
+    else if (pairs.get(base)?.from.id === sourceBase) inherited = apply(base)
     const direct = formatting(from.el)
     const sample = style.type === 'paragraph' && examples.get(from.id)
     const format = sample ? overlay(direct, sample) : direct
@@ -194,6 +194,7 @@ function updateStyles(source: Element, target: Element, examples: Map<string, Fo
       if (style.isDefault) matched.set('', effective)
       matched.set(id, effective)
     }
+    resolving.delete(id)
     resolved.set(id, effective)
     return effective
   }

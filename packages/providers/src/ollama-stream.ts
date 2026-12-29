@@ -28,12 +28,11 @@ export async function guardOllamaResponse(response: Response): Promise<Response>
     encoder = new TextEncoder()
   let buffer = '',
     terminal = '',
-    bytes = 0,
     ended = false
   const lines: string[] = []
   const parseLine = (line: string) => {
     if (!line.trim()) return
-    if (terminal || line.length > 65536) throw new ProviderFailure('protocol')
+    if (terminal) throw new ProviderFailure('protocol')
     let value: Record<string, unknown>
     try {
       value = record(JSON.parse(line) as unknown)
@@ -60,15 +59,12 @@ export async function guardOllamaResponse(response: Response): Promise<Response>
               reader.releaseLock()
               break
             }
-            bytes += next.value.byteLength
-            if (bytes > 1048576) throw new ProviderFailure('protocol')
             buffer += decoder.decode(next.value, { stream: true })
             let index: number
             while ((index = buffer.indexOf('\n')) >= 0) {
               parseLine(buffer.slice(0, index))
               buffer = buffer.slice(index + 1)
             }
-            if (buffer.length > 65536) throw new ProviderFailure('protocol')
           }
           if (lines.length) controller.enqueue(encoder.encode(lines.shift()!))
           else controller.close()

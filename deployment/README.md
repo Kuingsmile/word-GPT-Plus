@@ -80,7 +80,7 @@ session and confirm it cannot download the pack. Keep client information and cre
 2. Open **Export team prompts**, enter the team name and pack version, select the tasks to share and click
    **Download team-prompts.json**. This downloads a file locally. Review the instructions, prompts and parameter
    defaults before publishing. You can also use a single **Export task JSON** file or edit the
-   [example pack](team-prompts.example.json). The limit is 24 tasks and 128 KiB of UTF-8 JSON.
+   [example pack](team-prompts.example.json).
 3. Serve the file at `/team-prompts.json` on the exact origin of the add-in, with `Content-Type: application/json`
    and `Cache-Control: private, no-store`. Use the existing site session and a direct response without redirects.
    Keep the file outside the source tree, container image and release ZIP.
@@ -147,7 +147,7 @@ You can mount [team prompts](#team-prompts) from an existing ConfigMap or persis
 
 ## Word installation
 
-Use Microsoft 365 Word and the manifest for the origin serving your add-in. Startup requires WordApi 1.3 and core member checks. Guarded edits require WordApi 1.6 and WordApiDesktop 1.4 protection inspection plus operation-specific checks. Word on the web can read and preview where supported. [Microsoft Word requirement sets](https://learn.microsoft.com/en-us/office/dev/add-ins/reference/requirement-sets/word-api-requirement-sets)
+Use Microsoft 365 Word and the manifest for the origin serving your add-in. Startup requires WordApi 1.3 and core member checks. Editing requires Word write access and the APIs used by the requested operation. The pane reports the Word error if an operation is unavailable. [Microsoft Word requirement sets](https://learn.microsoft.com/en-us/office/dev/add-ins/reference/requirement-sets/word-api-requirement-sets)
 
 - **Windows**. Place the XML in a dedicated network share and confirm the same Windows user can read it over its UNC path. In Word, open **File > Options > Trust Center > Trust Center Settings > Trusted Add-in Catalogs**, add the share URL, enable **Show in Menu**, and restart Word. Open **Home > Add-ins > More Add-ins > Shared Folder**, add Word GPT Plus and open it from Home. The shared folder holds the XML. Word loads the web application from the origin in the manifest. Follow the organization's trusted-catalog policy. [Microsoft Windows catalog instructions](https://learn.microsoft.com/en-us/office/dev/add-ins/testing/create-a-network-shared-folder-catalog-for-task-pane-and-content-add-ins)
 - **Mac**. In Finder, use **Go to Folder** and create `wef` under `~/Library/Containers/com.microsoft.Word/Data/Documents/` if needed. Copy the XML there, quit and reopen Word, then select Word GPT Plus under **Home > Add-ins**. [Microsoft Mac instructions](https://learn.microsoft.com/en-us/office/dev/add-ins/testing/sideload-an-office-add-in-on-mac) · [Installation path contribution](https://github.com/Kuingsmile/word-GPT-Plus/pull/166)
@@ -175,9 +175,10 @@ To move between hosts running this version, open **Preferences → Backups** at 
 a workspace backup. Verify the file and keep it private. It can contain conversation text. At the destination,
 import it into an empty workspace to restore preferences, then enter any required API keys in **Connection**.
 
-Imports accept workspace backups up to 2 MiB. An existing workspace keeps its preferences and merges records.
-A duplicate identifier cancels the entire import. Saved conversations and edit receipts are for review only.
-An import cannot resume a run or apply a document edit.
+An existing workspace keeps its preferences and merges records. A duplicate identifier cancels the import.
+You can continue imported conversations with the selected model. Older tasks that requested Draft or Propose
+open in Ask. Saved receipts remain available in edit history. Importing a backup never resumes a run or writes
+to Word.
 
 ## Troubleshooting
 
@@ -188,5 +189,5 @@ An import cannot resume a run or apply a document edit.
 | Browser refuses a model connection | Check reachability, the endpoint's CORS settings for the task pane origin, and the TLS certificate for HTTPS endpoints. For a loopback model, check local network access in the browser or webview. |
 | The model rejects a request | Check the API key, exact model name or deployment, and the token and tool settings in Connection. |
 | Changes stopped saving | Download the chat or export a backup before reloading. If another pane wrote first, keep its saved copy and compare the two before importing. Memory-only mode loses unsaved data on close. |
-| A source or edit has expired | Return to the intended selection, preview it again and make a fresh request. Restored chats keep the text and receipts, with live document actions cleared. |
-| Apply is unavailable or uncertain | Check the host's protection and API details, live write permission and persistent storage. Inspect Word and the receipt before another action. Preserve the saved copy for recovery. |
+| The model cannot fit the document | Uncheck **Include current document** and deselect unnecessary references, or select a model with a larger context window. Agent can read individual sections with its tools. |
+| An edit fails or the result is uncertain | Inspect Word and the displayed error code before retrying. Check write access and the Word APIs for the operation. Use Word's Undo to reverse changes. |

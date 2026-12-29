@@ -2,10 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { conversationTitle } from '../packages/core/src/conversation-history.ts'
-import { defaultContextScope } from '../packages/core/src/document-context.ts'
 import { answer, messages, transport, workspace } from './fixtures.mjs'
 
-test('New chat is lazy, titles work in Chinese and re-opening does not grant authority', async t => {
+test('New chat is lazy, titles work in Chinese and reopening does not repeat an action', async t => {
   const { pane, repo } = await workspace(t)
   await repo.patchPreferences({ language: 'zh-cn' })
   pane.setTransport(transport(answer()))
@@ -20,9 +19,8 @@ test('New chat is lazy, titles work in Chinese and re-opening does not grant aut
   await pane.reopen('chat_1')
   assert.equal(pane.chatView.conversation.title, '新 标题')
   assert.equal(pane.chatView.retryAvailable, false)
-  assert.equal(pane.edits.proposalView, null)
-  assert.equal(pane.edits.execution.receipt, null)
-  assert.equal(pane.agent.executionMode, 'confirm')
+  assert.equal(pane.edits.receipt, null)
+  assert.equal(pane.agent.view, null)
   assert.equal(conversationTitle('a'.repeat(79) + '🍃'), 'a'.repeat(79))
 })
 
@@ -70,15 +68,13 @@ test('Explicit retry uses the original prompt once, excludes partial text and ke
     answer('next'),
   )
   pane.setTransport(provider)
-  await pane.send('draft please', 'draft')
+  await pane.send('write please', 'ask')
   assert.equal(pane.chatView.error.code, 'protocol')
-  assert.equal(pane.drafts.active, null)
   await pane.retry()
-  assert.equal(pane.drafts.active.text, 'full')
-  assert.deepEqual(messages(provider.calls[1]), ['draft please'])
+  assert.deepEqual(messages(provider.calls[1]), ['write please'])
   assert.deepEqual(repo.data.conversations[0].outcomes.at(-1).usage, { inputTokens: 42, outputTokens: 3 })
-  await pane.send('continue', 'draft')
-  assert.deepEqual(messages(provider.calls[2]), ['draft please', 'full', 'continue'])
+  await pane.send('continue', 'ask')
+  assert.deepEqual(messages(provider.calls[2]), ['write please', 'full', 'continue'])
 })
 
 test('Cancellation is synchronous and a late chunk cannot overwrite the next conversation', async t => {
@@ -106,65 +102,20 @@ test('Cancellation is synchronous and a late chunk cannot overwrite the next con
   assert.equal(repo.data.conversations[0].outcomes[0].outcome, 'cancelled')
 })
 
-test('Draft edits and reuse never mutate the answer or grant editing permission', async t => {
-  const { pane } = await workspace(t)
-  pane.setTransport(transport(answer('Original')))
-  await pane.send('make a draft', 'ask')
-  const reply = pane.chatView.conversation.turns[1]
-  pane.drafts.open(reply.id)
-  pane.drafts.update('Revised')
-  assert.equal(pane.drafts.active.text, 'Revised')
-  assert.equal(pane.chatView.conversation.turns[1].parts[0].text, 'Original')
-  assert.equal(pane.edits.proposalView, null)
-  assert.equal(pane.edits.execution.receipt, null)
-  assert.equal(pane.agent.executionMode, 'confirm')
-  pane.drafts.update(null)
-  assert.equal(pane.drafts.active, null)
-  assert.throws(() => pane.drafts.open('unknown'))
-})
-
-test('Context expires on real scope, destination and Word changes while unrelated caret movement is harmless', async t => {
-  const { pane } = await workspace(t)
-  let invalidate
-  pane.setTransport(transport())
-  pane.setDocumentPort({
-    supportedScopes: ['selection', 'document'],
-    invalidate() {
-      invalidate?.()
-    },
-    subscribeInvalidation(listener) {
-      invalidate = listener
-      return () => {
-        invalidate = null
-      }
-    },
-  })
-  const context = pane.context
-  const read = () => {
-    context.observe({ id: 'scope' })
-  }
-  context.setScope(defaultContextScope())
-  read()
-  invalidate('selection')
-  assert.equal(context.snapshot, null)
-  read()
-  context.setScope({ ...defaultContextScope(), mode: 'document' })
-  assert.equal(context.snapshot, null)
-  read()
-  invalidate('selection')
-  assert.equal(context.snapshot.id, 'scope')
-  invalidate('host')
-  assert.equal(context.snapshot, null)
-  read()
-  pane.setTransport(transport())
-  assert.equal(context.snapshot, null)
-  read()
+test('Unsent composer text follows its conversation and stays out of backups', async t => {
+  const { pane, repo } = await workspace(t)
+  pane.setTransport(transport(answer(), answer()))
+  await pane.send('First', 'ask')
+  pane.session.setMessage('private unsent text')
   await pane.newChat()
-  assert.equal(context.scope, null)
-  assert.equal(context.snapshot, null)
+  assert.equal(pane.session.message, '')
+  await pane.send('Second', 'ask')
+  await pane.reopen('chat_1')
+  assert.equal(pane.session.message, 'private unsent text')
+  assert.doesNotMatch(repo.exportData(), /private unsent text/)
 })
 
-test('Provider changes do not block sending, retries honor the current history setting', async t => {
+test('Switching providers preserves completed messages through a retry', async t => {
   const { pane } = await workspace(t)
   const original = { ...transport(answer('Original')), providerOrigin: 'https://writer.test' }
   const second = {
@@ -174,40 +125,28 @@ test('Provider changes do not block sending, retries honor the current history s
   pane.setTransport(original)
   await pane.send('Private prompt', 'ask')
   pane.setTransport(second)
-  assert.equal(pane.session.otherHistory, true)
-  assert.equal(pane.session.includeOtherHistory, false)
-  pane.session.includeOtherHistory = true
   await pane.send('Next', 'ask')
   assert.equal(pane.chatView.error.code, 'timeout')
   assert.deepEqual(messages(second.calls[0]), ['Private prompt', 'Original', 'Next'])
-  pane.session.includeOtherHistory = false
   await pane.retry()
-  assert.deepEqual(messages(second.calls[1]), ['Next'])
+  assert.deepEqual(messages(second.calls[1]), ['Private prompt', 'Original', 'Next'])
   await pane.send('Again', 'ask')
-  assert.deepEqual(messages(second.calls[2]), ['Next', 'Retried', 'Again'])
+  assert.deepEqual(messages(second.calls[2]), ['Private prompt', 'Original', 'Next', 'Retried', 'Again'])
   const sameOrigin = { ...transport(answer('Yes')), providerOrigin: second.providerOrigin, endpointId: 'other' }
   pane.setTransport(sameOrigin)
   await pane.send('Same provider', 'ask')
-  assert.deepEqual(messages(sameOrigin.calls[0]), ['Next', 'Retried', 'Again', 'More', 'Same provider'])
+  assert.deepEqual(messages(sameOrigin.calls[0]), [
+    'Private prompt',
+    'Original',
+    'Next',
+    'Retried',
+    'Again',
+    'More',
+    'Same provider',
+  ])
 })
 
-test('Opting in on Retry reuses only the messages preceding the failed attempt', async t => {
-  const { pane } = await workspace(t)
-  pane.setTransport({ ...transport(answer('Earlier')), providerOrigin: 'https://writer.test' })
-  await pane.send('Previous request', 'ask')
-  const other = {
-    ...transport([{ type: 'failed', errorCode: 'timeout' }], answer('Retried')),
-    providerOrigin: 'https://other.test',
-  }
-  pane.setTransport(other)
-  await pane.send('Try here', 'ask')
-  assert.deepEqual(messages(other.calls[0]), ['Try here'])
-  pane.session.includeOtherHistory = true
-  await pane.retry()
-  assert.deepEqual(messages(other.calls[1]), ['Previous request', 'Earlier', 'Try here'])
-})
-
-test('An imported profile ID or missing delivery metadata cannot pre-authorize sending an archive', async t => {
+test('Imported conversations continue with or without legacy delivery metadata', async t => {
   const source = await workspace(t)
   const providerOrigin = 'https://writer.test'
   source.pane.setTransport({ ...transport(answer('Original')), providerOrigin })
@@ -220,10 +159,8 @@ test('An imported profile ID or missing delivery metadata cannot pre-authorize s
     const destination = { ...transport(answer('New'), answer('More')), providerOrigin }
     pane.setTransport(destination)
     await pane.reopen('chat_1')
-    assert.equal(pane.session.otherHistory, true)
     await pane.send('Continue', 'ask')
-    assert.deepEqual(messages(destination.calls[0]), ['Continue'])
-    pane.session.includeOtherHistory = true
+    assert.deepEqual(messages(destination.calls[0]), ['Private prompt', 'Original', 'Continue'])
     await pane.send('Include previous messages', 'ask')
     assert.deepEqual(messages(destination.calls[1]), [
       'Private prompt',
@@ -233,7 +170,6 @@ test('An imported profile ID or missing delivery metadata cannot pre-authorize s
       'Include previous messages',
     ])
     await pane.newChat()
-    assert.equal(pane.session.includeOtherHistory, false)
   }
 })
 test('Changing models after only cancelled or failed messages does not share or ask about those messages', async t => {
@@ -242,34 +178,8 @@ test('Changing models after only cancelled or failed messages does not share or 
   await pane.send('Not for another model', 'ask')
   const destination = { ...transport(answer('Public')), providerOrigin: 'https://editor.test' }
   pane.setTransport(destination)
-  assert.equal(pane.session.otherHistory, false)
   await pane.send('Public question', 'ask')
   assert.deepEqual(messages(destination.calls[0]), ['Public question'])
-})
-
-test('Temporary draft revisions are isolated from exports, branches and deleted conversations', async t => {
-  const { pane, repo } = await workspace(t)
-  pane.setTransport(transport(answer('Original')))
-  await pane.send('Draft', 'draft')
-  const turn = pane.chatView.conversation.turns.at(-1)
-  pane.drafts.update('Volatile content')
-  pane.drafts.setMessage('Volatile message')
-  const archive = repo.exportData()
-  assert.doesNotMatch(archive, /Volatile/)
-  const runId = pane.drafts.active.runId
-  await pane.branch(turn.id)
-  pane.drafts.open(pane.chatView.conversation.turns.at(-1).id)
-  assert.equal(pane.drafts.active.text, 'Original')
-  assert.equal(pane.drafts.message, '')
-  await pane.reopen(turn.conversationId)
-  assert.equal(pane.drafts.message, 'Volatile message')
-  pane.drafts.open(turn.id)
-  assert.equal(pane.drafts.active.text, 'Volatile content')
-  repo.acknowledgeExport()
-  await repo.deleteConversation(turn.conversationId)
-  assert.equal(pane.drafts.hasMessage(turn.conversationId), false)
-  assert.equal(pane.drafts.hasRevision(turn.conversationId, runId), false)
-  assert.equal(pane.drafts.active, null)
 })
 
 test('Visible text deltas update only the active turn and leave prior render snapshots unchanged', async t => {
@@ -316,36 +226,4 @@ test('Visible text deltas update only the active turn and leave prior render sna
   }
   assert.equal(pane.chatView.phase, 'completed')
   assert.equal(pane.chatView.conversation.turns.at(-1).parts[0].text, 'One two')
-})
-test('Local drafts need no conversation and stay separate from messages, model requests, branches and exports', async t => {
-  const { pane, repo } = await workspace(t)
-  pane.drafts.setMessage('Other text')
-  pane.drafts.openLocal()
-  pane.drafts.update('Private local draft')
-  pane.drafts.setFormat('markdown')
-  pane.drafts.update(null)
-  assert.equal(pane.drafts.hasLocalDraft, true)
-  assert.equal(pane.drafts.message, 'Other text')
-  assert.equal(repo.data.conversations.length, 0)
-  assert.doesNotMatch(repo.exportData(), /Private local draft/)
-  const model = transport(answer('Reply'))
-  pane.setTransport(model)
-  await pane.send('Public message', 'ask')
-  assert.deepEqual(messages(model.calls[0]), ['Public message'])
-  const id = pane.chatView.conversation.id
-  pane.drafts.openLocal()
-  assert.equal(pane.drafts.active.text, 'Private local draft')
-  assert.equal(pane.drafts.format, 'markdown')
-  await pane.branch()
-  assert.equal(pane.drafts.hasLocalDraft, false)
-  pane.drafts.openLocal()
-  assert.equal(pane.drafts.active.text, '')
-  pane.drafts.update('Second local draft')
-  await pane.reopen(id)
-  pane.drafts.openLocal()
-  assert.equal(pane.drafts.active.text, 'Private local draft')
-  assert.doesNotMatch(repo.exportData(), /local draft/)
-  pane.drafts.update('')
-  pane.drafts.update(null)
-  assert.equal(pane.drafts.hasLocalDraft, false)
 })
