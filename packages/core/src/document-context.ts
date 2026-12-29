@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import type { ImagePart } from './conversations.ts'
 import type { Cancellation } from './ports.ts'
 import type { LabeledReference } from './sources.ts'
 
@@ -60,7 +61,13 @@ export interface CurrentDocument {
   body: string
   selection: string
 }
+export interface SelectionSummary {
+  characters: number
+  snippet: string
+}
 export type ContextResolver = (input: { signal: Cancellation }) => Promise<{
+  document?: { hash: string; body: string }
+  images?: ImagePart[]
   text: string
   sources: LabeledReference[]
 }>
@@ -82,6 +89,8 @@ export interface TableInfo {
 /** Automatic chat context is a plain read. Only explicit tools need live, navigable ranges. */
 export interface StructuralWordPort {
   readonly adapterKind: 'production' | 'test'
+  watchSelection?(listener: (selection: SelectionSummary) => void): () => void
+  readSelection?(signal: Cancellation): Promise<string>
   readContext(signal: Cancellation): Promise<CurrentDocument>
   read(request: AgentRead, signal: Cancellation): Promise<StructuralSnapshot>
   inspectTable(request: TableRequest, signal: Cancellation): Promise<TableInfo>

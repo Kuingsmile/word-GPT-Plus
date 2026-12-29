@@ -1,18 +1,15 @@
 import { type ContinuityPolicy, generationPath } from '@word-gpt-plus/core'
 
 import { ProductionProvider, type ProviderOptions } from '../adapter.ts'
-import { ProviderFailure } from '../shared.ts'
+import { displayMessage, ProviderFailure, validProviderCredential } from '../shared.ts'
 
-export { ProviderFailure } from '../shared.ts'
+export { ProviderFailure, validProviderCredential } from '../shared.ts'
+export { listModels } from './models.ts'
 export { listOllamaModels, localOllamaOrigin } from './ollama-models.ts'
 
 export interface DirectOptions extends Omit<ProviderOptions, 'fetcher'> {
   credential: string
   fetcher?: typeof fetch
-}
-
-export function validProviderCredential(credential: string): boolean {
-  return credential.length <= 16384 && /^[\x21-\x7e]+$/.test(credential)
 }
 
 export class DirectProvider {
@@ -22,6 +19,7 @@ export class DirectProvider {
     const fetcher = (options.fetcher ?? fetch).bind(globalThis)
     this.#engine = new ProductionProvider({
       ...options,
+      sanitize: detail => displayMessage(detail, this.#credential ?? undefined),
       fetcher: async (url, init) => {
         if (
           new URL(String(url)).href !== expected ||

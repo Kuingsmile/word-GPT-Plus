@@ -3,6 +3,7 @@ import {
   type Cancellation,
   ContextFailure,
   type EditExecutionPort,
+  type EditOptions,
   ExecutionFailure,
   type SourcePosition,
   type StructuralWordPort,
@@ -17,6 +18,7 @@ import { wordFailure } from './errors.ts'
 import { readFullText } from './full-text.ts'
 import { insertionXml } from './insert-content.ts'
 import { inspectTable } from './table.ts'
+import { withTracking } from './tracking.ts'
 
 type Enqueue = <T>(work: () => Promise<T>, signal?: AbortSignal) => Promise<T>
 type ReadOperation<T> = (host: Word.Document, sync: () => Promise<void>) => Promise<T>
@@ -31,6 +33,8 @@ export class ProductionStructuralWordPort implements StructuralWordPort, EditExe
     private readonly enqueue: Enqueue,
     private readonly cleanup: Enqueue = enqueue,
     private readonly pagesAvailable = false,
+    private readonly trackingAvailable = true,
+    private readonly commentsAvailable = true,
   ) {}
   private check(signal: Cancellation) {
     if (this.disposed || signal.aborted) throw new ContextFailure('cancelled')
@@ -53,6 +57,14 @@ export class ProductionStructuralWordPort implements StructuralWordPort, EditExe
   }
   readContext(signal: Cancellation) {
     return this.query(signal, readFullText)
+  }
+  readSelection(signal: Cancellation) {
+    return this.query(signal, async (host, sync) => {
+      const range = host.getSelection()
+      range.load('text')
+      await sync()
+      return range.text
+    })
   }
   readProperties(signal: Cancellation) {
     return this.query(signal, documentProperties)
@@ -99,16 +111,18 @@ export class ProductionStructuralWordPort implements StructuralWordPort, EditExe
       throw wordFailure(error)
     })
   }
-  async apply(edit: WordEdit, signal: Cancellation) {
+  async apply(edit: WordEdit, signal: Cancellation, options?: EditOptions) {
     this.check(signal)
     const xml = edit.kind === 'insert_content' ? await insertionXml(edit) : undefined
     return this.enqueue(async () => {
       this.check(signal)
       if (Office.context.document.mode === Office.DocumentMode.ReadOnly) throw new ExecutionFailure('permission_denied')
+      if (edit.kind === 'add_comment' && !this.commentsAvailable) throw new ExecutionFailure('unsupported')
       const targets = new Map(editTargets(edit).map(id => [id, this.target(id)]))
       const ranges = [...targets.values()].map(t => t.range)
       let dispatched = false
       const work = async (context: Word.RequestContext) => {
+        this.check(signal)
         const sync = async () => {
           this.check(signal)
           await context.sync()
@@ -124,7 +138,9 @@ export class ProductionStructuralWordPort implements StructuralWordPort, EditExe
         return count
       }
       try {
-        return await (ranges.length ? Word.run(ranges, work) : Word.run(work))
+        return await withTracking(this.trackingAvailable, options, () =>
+          ranges.length ? Word.run(ranges, work) : Word.run(work),
+        )
       } catch (error) {
         throw wordFailure(error, dispatched)
       }

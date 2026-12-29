@@ -3,7 +3,7 @@ import type { ContentPart } from './conversations.ts'
 type Call = Extract<ContentPart, { type: 'tool_call' }>
 type Result = Extract<ContentPart, { type: 'tool_result' }>
 const privateKey = /fingerprint|token|credential|secret|authorization|password|api.?key/i
-const contentKeys = new Set(['text', 'original', 'content'])
+const contentKeys = new Set(['text', 'original', 'content', 'find', 'replace'])
 
 /** Keep short parameters, counts and receipts locally. Only the live continuation sees full evidence. */
 function summary(json: string) {

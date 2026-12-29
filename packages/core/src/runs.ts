@@ -22,6 +22,7 @@ const eventFields = {
 export const RunEventSchema = z.discriminatedUnion('type', [
   z.strictObject({ ...eventFields, type: z.literal('started') }),
   z.strictObject({ ...eventFields, type: z.literal('text_delta'), text: z.string() }),
+  z.strictObject({ ...eventFields, type: z.literal('reasoning_delta'), text: z.string() }),
   z.strictObject({
     ...eventFields,
     type: z.literal('tool_call_delta'),
@@ -40,6 +41,8 @@ export const RunEventSchema = z.discriminatedUnion('type', [
   z.strictObject({
     ...eventFields,
     type: z.literal('failed'),
+    status: z.number().int().min(100).max(599).optional(),
+    message: z.string().max(1024).optional(),
     errorCode: z.enum([
       'auth',
       'quota',

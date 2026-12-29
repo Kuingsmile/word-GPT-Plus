@@ -32,7 +32,7 @@ const props = defineProps<{
   busy: boolean
   error?: string
 }>()
-const emit = defineEmits<{ cancel: []; confirm: [] }>()
+const emit = defineEmits<{ cancel: []; confirm: []; focusFallback: [] }>()
 const { ui } = useUiLanguage()
 const dialog = ref<HTMLDialogElement>()
 const cancel = ref<HTMLButtonElement>()
@@ -65,8 +65,9 @@ watch(
       cancel.value?.focus()
     } else if (!open && dialog.value?.open) {
       dialog.value.close()
-      if (opener?.isConnected && !opener.matches(':disabled')) opener.focus()
-      else document.querySelector<HTMLElement>('[data-history-focus]')?.focus()
+      if (opener?.isConnected && opener !== document.body && !opener.matches(':disabled')) opener.focus()
+      else emit('focusFallback')
+      opener = null
     }
   },
   { immediate: true },

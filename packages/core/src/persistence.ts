@@ -17,6 +17,7 @@ export const SettingsSchema = z.strictObject({
   theme: z.enum(['system', 'light', 'dark', 'contrast']).default('system'),
   replyLanguage: boundedText(128),
   insertionMode: InsertionPreferenceSchema,
+  workflow: z.enum(['ask', 'agent']).default('ask'),
   selectedProfileId: optionalId,
   selectedRecipeId: z.preprocess(id => (id === 'builtin_draft' ? 'builtin_notes' : id), optionalId),
   defaultRecipeId: z.preprocess(id => (id === 'builtin_draft' ? 'builtin_notes' : id), optionalId),
@@ -59,9 +60,17 @@ export const StoredProviderSchema = z.strictObject({
     auth: EndpointProfileSchema.shape.auth,
     contextTokens: z.number().int().positive(),
     tools: z.boolean(),
+    vision: z.boolean().optional(),
   }),
 })
 export type StoredProvider = z.infer<typeof StoredProviderSchema>
+
+export function validSettingsReferences(settings: Settings, profiles: StoredProvider[], library: { id: string }[]) {
+  return (
+    (settings.selectedProfileId === null || profiles.some(p => p.id === settings.selectedProfileId)) &&
+    [settings.selectedRecipeId, settings.defaultRecipeId].every(id => id === null || library.some(p => p.id === id))
+  )
+}
 
 export const WorkspaceDataSchema = z
   .strictObject({
@@ -81,13 +90,10 @@ export const WorkspaceDataSchema = z
     const library = recipeLibrary(value)
     if (!unique(library.map(r => r.id))) return false
     if (!unique(value.recipePacks.map(p => p.pack.id))) return false
+    const ids = new Set(value.conversations.map(c => c.id))
     return (
-      (value.settings.selectedProfileId === null ||
-        value.profiles.some(p => p.id === value.settings.selectedProfileId)) &&
-      [value.settings.selectedRecipeId, value.settings.defaultRecipeId].every(
-        id => id === null || library.some(p => p.id === id),
-      ) &&
-      value.operations.every(op => value.conversations.some(c => c.id === op.conversationId))
+      validSettingsReferences(value.settings, value.profiles, library) &&
+      value.operations.every(op => ids.has(op.conversationId))
     )
   })
 export type WorkspaceData = z.infer<typeof WorkspaceDataSchema>

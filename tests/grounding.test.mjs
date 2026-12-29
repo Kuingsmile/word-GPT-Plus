@@ -3,6 +3,49 @@ import { test } from 'node:test'
 
 import { answer, messages, transport, word, workspace } from './fixtures.mjs'
 
+test('A stable document prefix preserves session continuity and is invalidated on change or detach', async t => {
+  const { pane, repo } = await workspace(t)
+  const state = id => [{ type: 'provider_state', stateId: id }, ...answer('OK')]
+  const model = transport(state('state_1'), state('state_2'), state('state_3'), answer())
+  const released = []
+  model.release = id => released.push(id)
+  pane.setTransport(model)
+  await pane.session.prepare()
+  pane.runtime.setInstructions('Assistant')
+  const context = body => async () => ({ document: { hash: body, body }, text: '', sources: [] })
+  await pane.runtime.send('First', [], context('Content one'))
+  await pane.runtime.send('Next', [], context('Content one'))
+  assert.equal(model.calls[1].stateId, 'state_1')
+  assert.equal(model.calls[0].conversation.instructions, model.calls[1].conversation.instructions)
+  assert.match(model.calls[1].conversation.instructions, /Content one/)
+  assert.deepEqual(messages(model.calls[1]), ['First', 'OK', 'Next'])
+  await pane.runtime.send('Changed', [], context('Content two'))
+  assert.equal(model.calls[2].stateId, undefined)
+  assert.match(model.calls[2].conversation.instructions, /Content two/)
+  assert.doesNotMatch(JSON.stringify(model.calls[2]), /Content one/)
+  await pane.runtime.send('Plain')
+  assert.equal(model.calls[3].stateId, undefined)
+  assert.equal(model.calls[3].conversation.instructions, 'Assistant')
+  assert.deepEqual(released, ['state_1', 'state_2', 'state_3'])
+  await pane.flush()
+  assert.doesNotMatch(repo.exportData(), /Content one|Content two/)
+})
+
+test('Retry after detaching an unchanged document drops the cached instructions and selection', async t => {
+  const { pane } = await workspace(t)
+  const model = transport(answer('First answer'), [{ type: 'failed', errorCode: 'network' }], answer())
+  pane.setTransport(model)
+  pane.setDocumentPort(word())
+  await pane.send('Initial prompt', 'ask')
+  await pane.send('Follow up', 'ask')
+  assert.match(model.calls[1].conversation.instructions, /Opening paragraph/)
+  pane.context.includeDocument = false
+  await pane.retry()
+  assert.deepEqual(messages(model.calls[2]), ['Initial prompt', 'First answer', 'Follow up'])
+  assert.doesNotMatch(JSON.stringify(model.calls[2]), /Opening paragraph|Conclusion\./)
+  assert.equal(model.calls[2].conversation.instructions, pane.runtime.archive().conversation.instructions)
+})
+
 test('Document answers stream before EOF and finish without requiring literal quotation or citation matches', async t => {
   const { pane } = await workspace(t)
   const ready = Promise.withResolvers()

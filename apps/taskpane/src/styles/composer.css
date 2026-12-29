@@ -33,14 +33,78 @@
 
 .context-card {
   display: grid;
-  gap: 6px;
-  padding: 0 6px;
+  gap: 5px;
+  padding: 3px;
 }
 
-.document-toggle {
-  min-height: 24px;
+.context-pills,
+.selection-actions {
+  display: flex;
   align-items: center;
-  font-size: 12.5px;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.document-toggle,
+.selection-pill {
+  min-height: 26px;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  border: 1px solid var(--hairline);
+  border-radius: 99px;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--muted);
+  background: var(--subtle);
+}
+
+.document-toggle:has(:checked) {
+  color: var(--accent);
+  background: var(--soft);
+}
+
+.document-toggle input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+}
+
+.selection-pill {
+  position: relative;
+  color: var(--text);
+}
+
+.selection-actions button {
+  min-height: 26px;
+  padding-inline: 7px;
+  border-color: var(--hairline);
+  color: var(--link);
+}
+
+.drop-hint {
+  position: absolute;
+  inset: 4px 10px;
+  z-index: 12;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  border: 2px dashed var(--accent);
+  border-radius: var(--radius-lg);
+  color: var(--accent);
+  background: var(--soft);
+  text-align: center;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+.image-preview {
+  max-width: 100%;
+  max-height: 12rem;
+  object-fit: contain;
+  border-radius: var(--radius-sm);
 }
 
 .task-row {
@@ -115,19 +179,31 @@
   margin-inline-start: auto;
 }
 
-.composer-toolbar .chip-select {
-  min-width: 0;
-  flex: 0 1 auto;
-  border-color: transparent;
-  border-radius: var(--radius-sm);
-  background-color: var(--subtle);
+.tool-menu kbd {
+  margin-left: auto;
+  padding: 1px 6px;
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
+  font: 12px var(--mono);
+  color: var(--muted);
 }
 
 .connect-model {
   flex: none;
   border-radius: 999px;
-  padding-inline: 14px;
+  padding-inline: 10px;
   font-size: 13px;
+}
+
+@media (width <= 350px) {
+  .connect-model {
+    padding-inline: 7px;
+    font-size: 12px;
+  }
+
+  .selection-actions button {
+    padding-inline: 5px;
+  }
 }
 
 .round-button {
@@ -292,7 +368,8 @@
   color: var(--muted);
 }
 
-/* Panels above the composer share one capped scroll area so the transcript always keeps room. */
+/* Keep the transcript reachable while a panel is open. Scroll the tool body
+   separately so the close button and attachment warnings stay visible. */
 .dock-panels {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -306,10 +383,12 @@
 
 .dock-tool-open {
   max-height: min(62vh, 42rem);
+  grid-template-rows: minmax(min(180px, 30vh), 1fr);
 }
 
 .tool-tray {
   display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
   border: 1px solid var(--hairline);
   border-radius: var(--radius);
   background: var(--surface);
@@ -335,6 +414,7 @@
 }
 
 .tool-tray-body {
+  overflow-y: auto;
   padding: 12px;
 }
 
@@ -510,4 +590,28 @@
 .task-picker .task-instructions {
   white-space: pre-wrap;
   color: var(--text);
+}
+
+.composer-toolbar .workflow {
+  grid-auto-columns: auto;
+  border-radius: 999px;
+  padding: 2px;
+}
+
+.composer-toolbar .workflow button {
+  gap: 3px;
+  min-height: 28px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12.5px;
+}
+
+.composer-toolbar .workflow button:where(:hover:not(:disabled)) {
+  color: var(--text);
+}
+
+@media (width <= 350px) {
+  .composer-toolbar .workflow button {
+    padding-inline: 6px;
+  }
 }

@@ -29,9 +29,9 @@
         </p>
         <h2>Recover your work</h2>
         <ul>
-          <li>New API keys stay in the open pane unless you choose “Remember API key on this device”. Re-enter a missing key in Connection.</li>
+          <li>New profiles remember API keys on this device by default. Clear “Remember API key on this device” and save for session-only use. Re-enter a missing key in Connection.</li>
           <li>If saving stops, download your chat and export a backup in Preferences before reloading. Check other open panes for newer changes.</li>
-          <li>Each message includes the current document body and selected text by default. To chat without Word context, choose Ask and clear “Include current document”.</li>
+          <li>To chat without attaching the Word body, choose Ask and clear “Current document”. Selection shortcuts still send the selected text.</li>
           <li>Agent and insertion actions change Word directly. Press Ctrl+Z in Word to undo. If an edit reports a sync error, inspect the document before trying again.</li>
         </ul>
         <p>When reporting a problem, include the Word build, installation method and displayed error code. Remove API keys and private document text.</p>
@@ -43,9 +43,9 @@
         <p>若功能区可打开但窗格无法连接，请检查资源路径和 Microsoft Office.js CDN 是否可访问。使用窗格中的“测试连接”检查模型端点，并确认其 CORS 设置允许窗格所在的来源。若 Word 策略允许，本机可使用 <code>http://localhost:3000</code> 等回环地址。远程站点需使用 HTTPS。</p>
         <h2>恢复工作</h2>
         <ul>
-          <li>除非勾选“在此设备上记住 API 密钥”，否则新密钥仅保留在当前窗格中。如果缺少密钥，请在“连接”中重新输入。</li>
+          <li>新配置默认在本机保存密钥。若仅本次使用，请取消勾选“在此设备上记住 API 密钥”并保存。如果缺少密钥，请在“连接”中重新输入。</li>
           <li>如果无法保存，请先下载当前对话，在“偏好设置”中导出备份，再重新加载。检查其他窗格中是否有更新的内容。</li>
-          <li>默认每次发送消息时附带当前文档正文和选区。仅需聊天时请选择“提问”，并取消勾选“附带当前文档”。</li>
+          <li>若要在聊天时排除 Word 正文，请选择“提问”并取消勾选“当前文档”。选区快捷操作仍会发送选中的文本。</li>
           <li>智能体和插入操作会直接修改文档。请在 Word 中按 Ctrl+Z 撤销。如果遇到同步错误，请先检查文档再重试。</li>
         </ul>
         <p>报告问题时请提供 Word 版本、安装方式和错误代码。请移除 API 密钥及私人文档内容。</p>

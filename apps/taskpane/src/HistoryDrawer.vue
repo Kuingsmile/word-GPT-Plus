@@ -89,6 +89,16 @@
             >
               <AppIcon name="pencil" :size="15" />
             </button>
+            <button
+              class="icon-button icon-button-sm delete-chat"
+              type="button"
+              :aria-label="ui('Delete {0}', history.conversation.title)"
+              :title="ui('Delete conversation')"
+              :disabled="saving || !controller.canDelete(history.id)"
+              @click="requestDelete(history.id, history.conversation.title)"
+            >
+              <AppIcon name="trash" :size="15" />
+            </button>
           </template>
         </li>
       </ul>
@@ -110,12 +120,26 @@
       </button>
     </div>
   </dialog>
+  <ConfirmDialog
+    :open="!!deleting"
+    :title="ui('Delete conversation?')"
+    :description="
+      ui('Delete “{0}” and its edit history from this device? This cannot be undone.', deleting?.title ?? '')
+    "
+    :confirm="ui('Delete conversation')"
+    :busy="saving"
+    :error="deleteFailed ? ui('Could not delete this chat. Check local storage.') : undefined"
+    @cancel="deleting = null"
+    @confirm="removeChat"
+    @focus-fallback="search?.focus()"
+  />
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 
 import AppIcon from './AppIcon.vue'
+import ConfirmDialog from './ConfirmDialog.vue'
 import type { ConversationController } from './conversation-controller.ts'
 import { downloadChat } from './downloads.ts'
 import { useUiLanguage } from './ui-language.ts'
@@ -131,6 +155,24 @@ const editing = ref('')
 const title = ref('')
 const error = ref(false)
 const saving = ref(false)
+const deleting = ref<{ id: string; title: string } | null>(null)
+const deleteFailed = ref(false)
+function requestDelete(id: string, title: string) {
+  deleteFailed.value = false
+  deleting.value = { id, title }
+}
+async function removeChat() {
+  if (!deleting.value || saving.value) return
+  saving.value = true
+  try {
+    await controller.deleteConversation(deleting.value.id)
+    deleting.value = null
+  } catch {
+    deleteFailed.value = true
+  } finally {
+    saving.value = false
+  }
+}
 const date = computed(
   () => new Intl.DateTimeFormat(language.value, { month: 'short', day: 'numeric', year: 'numeric' }),
 )
@@ -151,6 +193,7 @@ watch(
   () => open,
   async visible => {
     if (!visible) {
+      deleting.value = null
       drawer.value?.close()
       return
     }

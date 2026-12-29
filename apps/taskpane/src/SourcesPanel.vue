@@ -9,12 +9,12 @@
         <button v-if="entries.length" type="button" class="btn-sm" :disabled="busy" @click="sources.clear()">
           {{ text.clear }}
         </button>
-        <span v-else class="fine">DOCX · TXT · MD</span>
+        <span v-else class="fine">DOCX · TXT · MD · PDF · {{ text.images }}</span>
         <input
           ref="picker"
           type="file"
           multiple
-          accept=".docx,.md,.markdown,.txt"
+          accept=".docx,.md,.markdown,.txt,.pdf,image/png,image/jpeg,image/webp,image/gif"
           hidden
           :aria-label="text.file"
           :disabled="busy"
@@ -23,9 +23,9 @@
       </div>
       <div v-if="busy" class="button-row">
         <p class="fine" role="status">{{ text.reading }}</p>
-        <button type="button" class="btn-sm" @click="cancel">{{ text.cancel }}</button>
+        <button type="button" class="btn-sm" @click="sources.cancel()">{{ text.cancel }}</button>
       </div>
-      <p v-if="problem" role="alert" class="fine">{{ text[problem] }}</p>
+      <p v-if="sources.problem" role="alert" class="fine">{{ text[sources.problem] }}</p>
       <label>{{ text.pastedTitle }}<input v-model="title" :placeholder="fallbackTitle" :disabled="busy" /></label>
       <label>{{ text.pastedText }}<textarea v-model="pasted" :disabled="busy" /></label>
       <div class="reference-row">
@@ -61,7 +61,13 @@
             <AppIcon name="close" :size="14" />
           </button>
         </div>
-        <ReferenceDetails class="fine">
+        <img
+          v-if="entry.image"
+          class="image-preview"
+          :src="'data:' + entry.image.mediaType + ';base64,' + entry.image.data"
+          :alt="entry.source.title"
+        />
+        <ReferenceDetails v-else class="fine">
           <template #summary>{{ text.preview }} · {{ entry.source.excerpt.length }}</template>
           <pre tabindex="0">{{ entry.source.excerpt }}</pre>
         </ReferenceDetails>
@@ -71,12 +77,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 
 import AppIcon from './AppIcon.vue'
 import type { ConversationController } from './conversation-controller.ts'
 import { sourceMessages } from './locales/sources.ts'
-import { readReferenceFile } from './reference-file.ts'
 import ReferenceDetails from './ReferenceDetails.vue'
 import { useUiLanguage } from './ui-language.ts'
 
@@ -87,53 +92,23 @@ const picker = ref<HTMLInputElement>()
 const title = ref('')
 const pasted = ref('')
 const busy = computed(() => sources.reading)
-const problem = ref<'failed' | 'fileError' | ''>('')
 const text = computed(() => sourceMessages(language.value))
 const entries = computed(() => sources.entries)
 const fallbackTitle = computed(() => text.value.reference + ' ' + (entries.value.length + 1))
-let reading: AbortController | undefined
-function cancel() {
-  reading?.abort()
-  if (reading) sources.reading = false
-  reading = undefined
-}
-onUnmounted(cancel)
 
 async function chooseFile(event: Event) {
   const input = event.target as HTMLInputElement
   const files = Array.from(input.files ?? [])
   input.value = ''
-  if (busy.value || !files.length) return
-  reading = new AbortController()
-  const { signal } = reading
-  sources.reading = true
-  problem.value = ''
-  // Parse one at a time to avoid keeping multiple unpacked archives in memory.
-  try {
-    for (const file of files) {
-      try {
-        const value = await readReferenceFile(file, signal)
-        if (signal.aborted) return
-        sources.paste(file.name, value, 'file')
-      } catch {
-        if (signal.aborted) return
-        problem.value = 'fileError'
-      }
-    }
-  } finally {
-    if (!signal.aborted) {
-      reading = undefined
-      sources.reading = false
-    }
-  }
+  await sources.attach(files)
 }
 
 function addSource() {
   try {
     sources.paste(title.value.trim() || fallbackTitle.value, pasted.value)
-    title.value = pasted.value = problem.value = ''
+    title.value = pasted.value = sources.problem = ''
   } catch {
-    problem.value = 'failed'
+    sources.problem = 'failed'
   }
 }
 </script>

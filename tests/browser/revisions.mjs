@@ -14,7 +14,7 @@ test('Word keeps its native Track Changes setting and a rejected sync never repe
     host.trackingMode = 'TrackAll'
     host.failAfterWrite = true
   })
-  await button(page, 'Insert into Word').click()
+  await button(page, 'Insert (replace selection)').click()
   const result = page.locator('[data-testid="edit-receipt"][data-outcome="unknown"]')
   await result.waitFor()
   assert.match(await result.innerText(), /GeneralException/)
@@ -38,7 +38,7 @@ test('A read-only host reports the real Word restriction on direct insertion', a
   await page.evaluate(() => {
     globalThis.Office.context.document.mode = 'readOnly'
   })
-  await button(page, 'Insert into Word').click()
+  await button(page, 'Insert (replace selection)').click()
   await page.locator('[data-testid="edit-receipt"][data-outcome="failed"]').waitFor()
   assert.match(await page.getByTestId('edit-receipt').textContent(), /Word denied access/)
   assert.deepEqual(await page.evaluate(() => globalThis.wordTest.writes), [])
@@ -59,14 +59,17 @@ test('Stopping during a Word sync lets that change settle and cancels the rest o
       ],
     },
   ])
-  await label(page, 'Workflow').selectOption('agent')
+  await button(page, 'Agent').click()
   await label(page, 'Message').fill('Two changes')
   await button(page, 'Send message').click()
   await page.waitForFunction(() => !!globalThis.wordTest.resumeWrite)
+  await page.locator('.tool-record[data-state=running]').getByText('Inserting content').waitFor()
+  assert.equal(await label(page, 'Edit with Track Changes').isDisabled(), true)
   await button(page, 'Stop response').click()
   await page.evaluate(() => globalThis.wordTest.resumeWrite())
   await page.locator('[data-testid="edit-receipt"][data-outcome="completed"]').waitFor()
   await page.locator('[data-testid="agent-status"][data-phase="cancelled"]').waitFor()
+  await page.locator('.tool-record[data-state=cancelled]').first().waitFor()
   assert.equal(await page.evaluate(() => globalThis.wordTest.text), 'First')
   assert.equal(await page.evaluate(() => globalThis.wordTest.writes.length), 1)
   assert.equal(requests.length, 1)
@@ -93,7 +96,7 @@ test('The Agent writes to Word when persistent storage is unavailable', async t 
     { tools: [{ id: 'insert', name: 'insert_content', args: { text: 'In memory', mode: 'replace' } }] },
     'Done.',
   ])
-  await label(page, 'Workflow').selectOption('agent')
+  await button(page, 'Agent').click()
   await send(page, 'Edit')
   assert.equal(await page.evaluate(() => globalThis.wordTest.text), 'In memory')
   assert.equal(requests.length, 2)

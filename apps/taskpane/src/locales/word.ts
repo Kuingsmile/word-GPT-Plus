@@ -9,6 +9,15 @@ export const positions: Record<InsertionMode, string> = {
   start: 'Document start',
   end: 'Document end',
 }
+export const insertLabels: Record<InsertionMode, string> = {
+  replace: 'Insert (replace selection)',
+  append: 'Insert after selection',
+  new_line: 'Insert on new line',
+  before: 'Insert before paragraph',
+  after: 'Insert after paragraph',
+  start: 'Insert at start',
+  end: 'Insert at end',
+}
 
 const messages: Record<ExecutionCode | ContextFailure['code'], [string, string]> = {
   ok: ['Applied in Word. Use Ctrl+Z to undo.', '已在 Word 中应用。按 Ctrl+Z 可撤销。'],

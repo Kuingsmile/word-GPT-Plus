@@ -167,9 +167,9 @@ appear. An older client may block storage after a newer client saves preferences
 To recover, reopen the newer build on the original origin. To run the old version, use a separate site or
 profile and import the pre-update backup. Keep the original data intact and re-enter any required keys.
 
-The scheme, hostname, port and Word/browser profile determine which local data is visible. New connections keep the key in
-memory for the current pane by default. To remove a remembered key, clear **Remember API key on this device** and save the
-profile, or remove the profile. A remembered key is accessible to scripts running on the add-in origin.
+The scheme, hostname, port and Word/browser profile determine which local data is visible. New connections remember
+the key in IndexedDB by default. For session-only use, clear **Remember API key on this device** and save the
+profile. Removing a profile also removes its saved key. Scripts on the add-in origin can access remembered keys.
 
 To move between hosts running this version, open **Preferences → Backups** at the original origin and export
 a workspace backup. Verify the file and keep it private. It can contain conversation text. At the destination,
@@ -189,5 +189,5 @@ to Word.
 | Browser refuses a model connection | Check reachability, the endpoint's CORS settings for the task pane origin, and the TLS certificate for HTTPS endpoints. For a loopback model, check local network access in the browser or webview. |
 | The model rejects a request | Check the API key, exact model name or deployment, and the token and tool settings in Connection. |
 | Changes stopped saving | Download the chat or export a backup before reloading. If another pane wrote first, keep its saved copy and compare the two before importing. Memory-only mode loses unsaved data on close. |
-| The model cannot fit the document | Uncheck **Include current document** and deselect unnecessary references, or select a model with a larger context window. Agent can read individual sections with its tools. |
+| The model cannot fit the document | Uncheck **Current document** and deselect unnecessary references, or select a model with a larger context window. Agent can read individual sections with its tools. |
 | An edit fails or the result is uncertain | Inspect Word and the displayed error code before retrying. Check write access and the Word APIs for the operation. Use Word's Undo to reverse changes. |

@@ -12,13 +12,33 @@ import {
 /** SDKs only receive a sentinel key. The injected transport owns real auth and dispatch authority. */
 export const sdkKey = 'transport-owned-credential'
 
+export function validProviderCredential(credential: string): boolean {
+  return credential.length <= 16384 && /^[\x21-\x7e]+$/.test(credential)
+}
+
 export type ProviderErrorCode = Extract<RunEvent, { type: 'failed' }>['errorCode']
 export class ProviderFailure extends Error {
   readonly code: ProviderErrorCode
-  constructor(code: ProviderErrorCode) {
+  readonly status?: number
+  readonly detail?: string
+  constructor(code: ProviderErrorCode, status?: number, detail?: unknown) {
     super(code)
     this.code = code
+    this.status = status
+    if (typeof detail === 'string') this.detail = detail
   }
+}
+
+// Only a bounded, plain-text upstream message is eligible for display. Never return
+// a raw SDK error, a stack, request headers, a complete response body or the user's key.
+export function displayMessage(detail: string | undefined, credential?: string) {
+  if (!detail) return
+  return (credential ? detail.replaceAll(credential, '[redacted]') : detail)
+    .replace(/\b(?:Bearer\s+|sk-|AIza)[\w.+/=-]+/gi, '[redacted]')
+    .replace(/([?&](?:api[_-]?key|key|token)=)[^&\s]+/gi, '$1[redacted]')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 1024)
 }
 export function streamFailure(code: unknown): ProviderErrorCode {
   return ['insufficient_quota', 'billing_hard_limit_reached'].includes(String(code))
@@ -62,6 +82,7 @@ export function rememberCall(calls: NativeCalls, id: string, call: NativeCall): 
 }
 export type Piece =
   | { type: 'text'; text: string }
+  | { type: 'reasoning'; text: string }
   | { type: 'call'; key: string; id?: string; name?: string; args?: string; nativeId?: string }
   | { type: 'usage'; input: number; output: number }
   | { type: 'finish'; reason: 'stop' | 'tool_calls' | 'length' }
@@ -100,10 +121,20 @@ export function translateTurns(profile: EndpointProfile, turns: Turn[], calls: N
       throw new ProviderFailure('unsupported')
     const toolCalls = turn.parts.filter(p => p.type === 'tool_call')
     const toolResults = turn.parts.filter(p => p.type === 'tool_result')
+    const images = turn.parts.filter(p => p.type === 'image')
+    const urls = images.map(p => 'data:' + p.mediaType + ';base64,' + p.data)
     for (const c of toolCalls)
       if (!nativeCall(calls, c.callId)) rememberCall(calls, c.callId, { name: c.name, nativeId: c.callId })
     if (isResponses(profile)) {
-      if (text) result.push({ role: turn.role, content: text })
+      if (images.length)
+        result.push({
+          role: turn.role,
+          content: [
+            ...(text ? [{ type: 'input_text', text }] : []),
+            ...urls.map(image_url => ({ type: 'input_image', image_url, detail: 'auto' })),
+          ],
+        })
+      else if (text) result.push({ role: turn.role, content: text })
       for (const c of toolCalls)
         result.push({ type: 'function_call', call_id: c.callId, name: c.name, arguments: c.argumentsJson })
       for (const r of toolResults)
@@ -117,6 +148,8 @@ export function translateTurns(profile: EndpointProfile, turns: Turn[], calls: N
         role: turn.role === 'tool' ? 'user' : turn.role,
         content: turn.parts.map(part => {
           switch (part.type) {
+            case 'image':
+              return { type: 'image', source: { type: 'base64', media_type: part.mediaType, data: part.data } }
             case 'text':
               return { type: 'text', text: part.text }
             case 'tool_call':
@@ -141,6 +174,7 @@ export function translateTurns(profile: EndpointProfile, turns: Turn[], calls: N
     } else if (profile.adapter === 'gemini') {
       const parts: unknown[] = []
       if (text) parts.push({ text })
+      for (const image of images) parts.push({ inlineData: { mimeType: image.mediaType, data: image.data } })
       for (const c of toolCalls)
         parts.push({ functionCall: { id: c.callId, name: c.name, args: JSON.parse(c.argumentsJson) as unknown } })
       for (const r of toolResults) {
@@ -160,6 +194,7 @@ export function translateTurns(profile: EndpointProfile, turns: Turn[], calls: N
         result.push({
           role: turn.role,
           content: text,
+          ...(images.length ? { images: images.map(image => image.data) } : {}),
           ...(toolCalls.length
             ? {
                 tool_calls: toolCalls.map((c, index) => ({
@@ -183,7 +218,12 @@ export function translateTurns(profile: EndpointProfile, turns: Turn[], calls: N
       if (turn.role !== 'tool')
         result.push({
           role: turn.role,
-          content: text || null,
+          content: images.length
+            ? [
+                ...(text ? [{ type: 'text', text }] : []),
+                ...urls.map(url => ({ type: 'image_url', image_url: { url } })),
+              ]
+            : text || null,
           ...(toolCalls.length
             ? {
                 tool_calls: toolCalls.map(c => ({

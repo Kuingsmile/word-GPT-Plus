@@ -33,7 +33,7 @@ test('Copy and direct insertion use the completed answer and the current Word se
   await button(page, 'Copy response').click()
   assert.equal(await page.evaluate(() => globalThis.wordTest.copied), 'Tuesday')
   assert.deepEqual(await page.evaluate(() => globalThis.wordTest.writes), [])
-  await button(page, 'Insert into Word').click()
+  await button(page, 'Insert (replace selection)').click()
   const receipt = page.getByTestId('edit-receipt')
   await receipt.waitFor()
   assert.equal(await receipt.getAttribute('data-outcome'), 'completed')
@@ -50,6 +50,82 @@ test('Copy and direct insertion use the completed answer and the current Word se
   await page.locator('.history-item').first().click()
   await page.getByTestId('saved-edit-receipts').waitFor()
   assert.equal(await page.evaluate(() => globalThis.wordTest.writes.length), 1)
+})
+
+test('Thinking is folded, excluded from reply actions and absent from saved history. Standalone blocks insert without filler', async t => {
+  const page = await openWord(t)
+  await page.setViewportSize({ width: 320, height: 730 })
+  await page.evaluate(() => {
+    const host = globalThis.wordTest
+    host.writable = true
+    Object.defineProperty(globalThis.navigator, 'clipboard', {
+      value: {
+        writeText: async value => {
+          host.copied = value
+        },
+      },
+    })
+  })
+  await connect(page)
+  const answer = [
+    'Here it is.',
+    '```ts\nconst sum = 2 + 3\n```',
+    '| Team | Qty |\n| --- | --- |\n| A | 17 |',
+    'End of answer.',
+  ].join('\n\n')
+  await page.route('http://localhost:11434/v1/chat/completions', route =>
+    route.fulfill({
+      contentType: 'text/event-stream',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      body:
+        [
+          { reasoning_content: 'Planning details. ' },
+          { content: '<thi' },
+          { content: 'nk>Private note.</thi' },
+          { content: 'nk>' + answer },
+          {},
+        ]
+          .map(
+            (delta, i) =>
+              'data: ' +
+              JSON.stringify({ choices: [{ index: 0, delta, finish_reason: i === 4 ? 'stop' : null }] }) +
+              '\n\n',
+          )
+          .join('') + 'data: [DONE]\n\n',
+    }),
+  )
+  await send(page, 'Prepare a code example and a table')
+  const thinking = page.getByTestId('thinking')
+  assert.equal(await thinking.evaluate(el => el.open), false)
+  assert.doesNotMatch(await page.locator('.chat-view').innerText(), /Planning details|Private note/)
+  await thinking.locator('summary').press('Enter')
+  assert.equal(await thinking.locator('p').innerText(), 'Planning details. Private note.')
+  await button(page, 'Copy response').click()
+  assert.equal(await page.evaluate(() => globalThis.wordTest.copied), answer)
+  await button(page, 'Insert code into Word').click()
+  await page.locator('[data-testid="edit-receipt"][data-outcome="completed"]').waitFor()
+  const code = await page.evaluate(() => globalThis.wordTest.insertedXml)
+  assert.match(code, /const sum = 2 \+ 3/)
+  assert.doesNotMatch(code, /Here it is|End of answer|<w:tbl>|Planning details|Private note|```/)
+  await button(page, 'Insert table into Word').click()
+  await page.waitForFunction(() => globalThis.wordTest.writes.length === 2)
+  const table = await page.evaluate(() => globalThis.wordTest.insertedXml)
+  assert.match(table, /<w:tbl>/)
+  assert.match(table, /Team/)
+  assert.doesNotMatch(table, /Here it is|End of answer|const sum|Planning details|Private note/)
+  await button(page, 'Insert (replace selection)').click()
+  await page.waitForFunction(() => globalThis.wordTest.writes.length === 3)
+  const whole = await page.evaluate(() => globalThis.wordTest.insertedXml)
+  assert.match(whole, /Here it is[\s\S]*const sum[\s\S]*<w:tbl>[\s\S]*End of answer/)
+  assert.doesNotMatch(whole, /Planning details|Private note/)
+  await screenshot(page, 'blocks-320')
+  await audit(page)
+  await button(page, 'New chat').click()
+  await button(page, 'Chat history').click()
+  await page.locator('.history-item').first().click()
+  await button(page, 'Insert code into Word').waitFor()
+  assert.equal(await thinking.count(), 0)
+  assert.doesNotMatch(await page.locator('.chat-view').textContent(), /Planning details|Private note/)
 })
 
 test('Each placement in the insertion menu writes immediately in a narrow pane', async t => {
@@ -69,7 +145,11 @@ test('Each placement in the insertion menu writes immediately in a narrow pane',
       globalThis.wordTest.text = 'Ship on Monday.'
     })
     await button(page, 'Insertion options').click()
-    if (i === 0) await screenshot(page, 'insertion-options-280')
+    if (i === 0) {
+      assert.ok(await label(page, 'Format as Markdown').isChecked())
+      await label(page, 'Format as Markdown').uncheck()
+      await screenshot(page, 'insertion-options-280')
+    }
     await button(page, action).click()
     await page.waitForFunction(count => globalThis.wordTest.writes.length === count, i + 1)
     assert.equal(await page.evaluate(() => globalThis.wordTest.text), expected)
@@ -84,7 +164,7 @@ test('An insertion preference applies immediately, even after changing the selec
   await page.evaluate(() => {
     globalThis.wordTest.selection = [8, 8]
   })
-  await button(page, 'Insert into Word').click()
+  await button(page, 'Insert (replace selection)').click()
   await page.getByTestId('edit-receipt').waitFor()
   assert.equal(await page.evaluate(() => globalThis.wordTest.text), 'Ship on todayMonday.')
   await button(page, 'Preferences').click()
@@ -92,7 +172,7 @@ test('An insertion preference applies immediately, even after changing the selec
   await button(page, 'Save preferences').click()
   await page.getByText('Preferences saved.').waitFor()
   await button(page, 'Back to conversation').click()
-  await button(page, 'Insert into Word').click()
+  await button(page, 'Insert at end').click()
   await page.waitForFunction(() => globalThis.wordTest.writes.length === 2)
   assert.equal(await page.evaluate(() => globalThis.wordTest.text), 'Ship on todayMonday.\rtoday')
 })
@@ -100,7 +180,7 @@ test('An insertion preference applies immediately, even after changing the selec
 test('Markdown inserts headings, lists, tables and Unicode with no post-write XML readback', async t => {
   const page = await editable(t, '# Ship 🌍\n\n- One\n- Two\n\n|A|B|\n|---|---|\n|Hi|2|')
   await button(page, 'Insertion options').click()
-  await label(page, 'Format as Markdown').check()
+  assert.ok(await label(page, 'Format as Markdown').isChecked())
   await button(page, 'Replace selection').click()
   await page.getByTestId('edit-receipt').waitFor()
   const xml = await page.evaluate(() => globalThis.wordTest.insertedXml)
@@ -116,7 +196,7 @@ test('An unsupported Markdown construct can still be inserted as plain text', as
   const text = '![remote](https://invalid.test/never-requested.png)'
   const page = await editable(t, text)
   await button(page, 'Insertion options').click()
-  await label(page, 'Format as Markdown').check()
+  assert.ok(await label(page, 'Format as Markdown').isChecked())
   await button(page, 'Replace selection').click()
   await page.locator('[data-testid=edit-receipt][data-outcome=failed]').waitFor()
   assert.equal(await page.evaluate(() => globalThis.wordTest.writes.length), 0)
@@ -138,7 +218,9 @@ test('Long user messages and responses with hundreds of paragraphs remain intact
   const text = 'p'.repeat(50000) + '🔚'
   await send(page, text)
   assert.ok(requests[0].messages.at(-1).content.includes(text))
-  await button(page, 'Insert into Word').click()
+  await button(page, 'Insertion options').click()
+  await label(page, 'Format as Markdown').uncheck()
+  await button(page, 'Replace selection').click()
   await page.getByTestId('edit-receipt').waitFor()
   assert.equal(await page.evaluate(() => globalThis.wordTest.text), content)
 })
@@ -193,19 +275,18 @@ test('A reply downloads as DOCX with styles, lists, tables and links even on a r
   assert.equal(requests.length, 1)
 })
 
-test('Chinese users can select either workflow, inspect all tools and insert an answer directly', async t => {
+test('Chinese users can select either workflow, use tracking controls and insert an answer directly', async t => {
   const page = await editable(t, '周二')
   await button(page, 'Preferences').click()
   await label(page, 'Display language').selectOption('zh-cn')
   await button(page, '返回对话').click()
   const workflows = label(page, '工作流程')
-  assert.deepEqual(await workflows.locator('option').allTextContents(), ['提问', '智能体'])
+  assert.deepEqual(await workflows.getByRole('button').allInnerTexts(), ['提问', '智能体'])
   assert.equal(await label(page, '附带当前文档').isChecked(), true)
-  await workflows.selectOption('agent')
-  await page.locator('.agent-configuration summary').click()
-  assert.equal(await page.locator('.agent-tools li').count(), 12)
-  assert.equal(await page.getByTestId('agent-tool-edit_text').innerText(), '编辑 Word 文本')
-  await workflows.selectOption('ask')
+  await button(page, '智能体').click()
+  assert.equal(await label(page, '编辑时开启修订').isChecked(), false)
+  await page.getByText('智能体可编辑 Word', { exact: true }).waitFor()
+  await button(page, '提问').click()
   await button(page, '插入选项').click()
   await button(page, '文档末尾').click()
   await page.getByTestId('edit-receipt').waitFor()

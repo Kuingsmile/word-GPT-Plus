@@ -1,6 +1,6 @@
 <template>
   <div
-    v-show="tool || documentAvailable || selectedRecipe || sourceCount"
+    v-show="tool || documentAvailable || selectedRecipe || sourceCount || sources.reading || sources.problem"
     class="dock-panels"
     :class="{ 'dock-tool-open': !!tool }"
   >
@@ -44,13 +44,46 @@
         <TemplatePanel v-if="tool === 'template'" />
       </div>
     </section>
+    <template v-if="tool !== 'sources'">
+      <div v-if="sources.reading" class="button-row">
+        <span class="fine" role="status">{{ sourceText.reading }}</span>
+        <button type="button" class="btn-sm" @click="sources.cancel()">{{ sourceText.cancel }}</button>
+      </div>
+      <div v-if="sources.problem" class="notice notice-danger fine" role="alert">
+        {{ sourceText[sources.problem] }}
+        <button
+          type="button"
+          class="icon-button icon-button-sm"
+          :aria-label="ui('Dismiss')"
+          @click="sources.problem = ''"
+        >
+          <AppIcon name="close" :size="14" />
+        </button>
+      </div>
+    </template>
+    <p
+      v-if="sources.images.length && !controller.transport?.visionSupported"
+      class="notice notice-warning fine"
+      role="alert"
+    >
+      {{ sourceText.vision }}
+    </p>
     <button v-if="sourceCount && tool !== 'sources'" type="button" class="btn-sm source-chip" @click="tool = 'sources'">
       <AppIcon name="book" :size="15" />
       {{ ui('References · {0} selected', controller.sources.selected.length) }}
       <AppIcon name="chevronRight" :size="14" />
     </button>
     <div v-if="documentAvailable || selectedRecipe" class="context-card">
-      <DocumentContext v-if="documentAvailable" v-model="context.includeDocument" :busy="busy" />
+      <DocumentContext
+        v-if="documentAvailable"
+        v-model="context.includeDocument"
+        :busy="busy"
+        :selection="context.selection"
+        :can-send="!!controller.transport && !sources.reading && (workflow === 'ask' || controller.agent.available)"
+        :reply-language="controller.repository.settings.replyLanguage"
+        :workflow="workflow"
+        @quick="emit('quick', $event)"
+      />
       <div v-if="selectedRecipe" class="task-row" data-testid="selected-task">
         <div class="active-task">
           <button type="button" class="btn-sm task-chip" :disabled="busy" @click="emit('tasks')">
@@ -87,6 +120,7 @@ import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
 import type { ComposerTool } from './ComposerToolbar.vue'
 import type { ConversationController } from './conversation-controller.ts'
+import type { Workflow } from './document-pipeline.ts'
 import DocumentContext from './DocumentContext.vue'
 import { recipeMessages } from './locales/recipes.ts'
 import { sourceMessages } from './locales/sources.ts'
@@ -101,10 +135,13 @@ const { language, ui } = useUiLanguage()
 const { controller } = defineProps<{
   controller: ConversationController
   busy: boolean
+  workflow: Workflow
 }>()
-const emit = defineEmits<{ tasks: []; clearTask: []; focusToolbar: [] }>()
+const emit = defineEmits<{ tasks: []; clearTask: []; focusToolbar: []; quick: [prompt: string] }>()
 const tool = defineModel<ComposerTool>('tool', { required: true })
 const context = controller.context
+const sources = controller.sources
+const sourceText = computed(() => sourceMessages(language.value))
 const documentAvailable = computed(() => !!context.port)
 const selectedRecipe = computed(() => controller.tasks.current)
 const recipeText = computed(() => recipeMessages(language.value))

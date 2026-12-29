@@ -69,6 +69,23 @@ test('Overlapping saves coalesce and an older acknowledgement never discards a n
   queue.dispose()
 })
 
+test('A queued rename uses the latest saved conversation and leaves unrelated records intact', async t => {
+  const { repo } = await workspace(t)
+  await repo.newChat()
+  await repo.newChat()
+  const [first, second] = repo.data.conversations
+  const settings = repo.settings
+  const updated = { ...first, conversation: { ...first.conversation, instructions: 'Recent checkpoint' } }
+  await Promise.all([repo.saveConversation(updated), repo.renameConversation(first.id, '  Earlier chat  ')])
+  assert.equal(repo.data.conversations[0].conversation.instructions, 'Recent checkpoint')
+  assert.equal(repo.data.conversations[0].conversation.title, 'Earlier chat')
+  assert.equal(repo.data.conversations[1], second)
+  assert.equal(repo.settings, settings)
+  await repo.deleteConversation(first.id)
+  await assert.rejects(repo.renameConversation(first.id, 'Gone'), /history_not_found/)
+  assert.equal(repo.activeConversationId, second.id)
+})
+
 test('A failed IndexedDB checkpoint keeps the latest chat exportable and recoverable in memory', async t => {
   const { repo, pane } = await workspace(t, {
     async saveConversation(record) {
@@ -89,7 +106,6 @@ test('A failed IndexedDB checkpoint keeps the latest chat exportable and recover
   assert.equal(repo.mode, 'memory')
   assert.equal(pane.saveState, 'memory')
   assert.equal(repo.data.conversations[0].conversation.turns.length, 2)
-  assert.equal(repo.hasCurrentBackup, false)
 })
 test('Quota failure while saving a model does not partially change credentials or the selected profile', async t => {
   const { repo } = await workspace(t, {
@@ -164,11 +180,7 @@ test('Backups restore old preferences, keep history inert, and reject collisions
   const before = b.repo.exportData()
   await assert.rejects(b.pane.importWorkspace(before), /import_identity_conflict/)
   assert.equal(before, b.repo.exportData())
-  await assert.rejects(b.repo.deleteConversation('chat_1'), /export_required/)
-  b.repo.acknowledgeExport()
   await b.repo.patchPreferences({ theme: 'light' })
-  assert.equal(b.repo.hasCurrentBackup, false)
-  b.repo.acknowledgeExport()
   await b.repo.deleteConversation('chat_1')
   assert.equal(b.repo.data.conversations.length, 0)
 })
@@ -266,4 +278,19 @@ test('Older task packs and edit receipts reopen with two chat workflows and no p
   assert.equal(restored.repo.data.operations[0].id, 'legacy_edit')
   assert.equal(restored.pane.running, false)
   assert.equal(restored.pane.chatView.conversation.turns.at(-1).parts[0].text, 'Earlier answer')
+  const before = restored.repo.data.conversations
+  await restored.repo.patchPreferences({ workflow: 'agent' })
+  assert.equal(restored.repo.data.conversations, before)
+  assert.equal(restored.repo.settings.workflow, 'agent')
+  await assert.rejects(restored.repo.patchPreferences({ selectedProfileId: 'missing' }), { code: 'invalid_contract' })
+  const receipt = { ...restored.repo.data.operations[0], id: 'second' }
+  await restored.repo.saveExecutionReceipt(receipt)
+  assert.equal(restored.repo.data.conversations, before)
+  assert.equal(restored.repo.data.operations.length, 2)
+  await restored.repo.deleteConversation(chat.id)
+  assert.equal(restored.repo.activeConversationId, null)
+  assert.equal(restored.pane.runtime, null)
+  assert.deepEqual(restored.repo.data.operations, [])
+  await assert.rejects(restored.repo.saveExecutionReceipt(receipt), { code: 'invalid_contract' })
+  await assert.rejects(restored.repo.deleteConversation(chat.id), /history_not_found/)
 })

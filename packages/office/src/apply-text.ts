@@ -5,6 +5,10 @@ import { pictureSegments } from './picture-paragraph.ts'
 type Sync = () => Promise<void>
 type Resolve = () => Word.Range
 
+export function literalSearch(needle: string) {
+  return needle.replaceAll('^', '^^').replaceAll('\r', '^p').replaceAll('\t', '^t').replaceAll('\v', '^l')
+}
+
 /** Word exposes ranges rather than UTF-16 offsets. Queue each distinct search once per text span. */
 function rangeLocator(range: Word.Range, text: string) {
   const searches = new Map<string, { matches: Word.RangeCollection; indices: Map<number, number> }>()
@@ -17,7 +21,7 @@ function rangeLocator(range: Word.Range, text: string) {
       const indices = new Map<number, number>()
       for (let i = text.indexOf(needle); i >= 0; i = text.indexOf(needle, i + needle.length))
         indices.set(i, indices.size)
-      const escaped = needle.replaceAll('^', '^^').replaceAll('\r', '^p').replaceAll('\t', '^t').replaceAll('\v', '^l')
+      const escaped = literalSearch(needle)
       const matches = range.search(escaped, {
         matchCase: true,
         matchWildcards: false,

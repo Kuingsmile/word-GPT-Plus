@@ -80,7 +80,7 @@ export function matchesModelJson(text: string, schema: ModelJsonSchema): boolean
 
 /** Generation settings for a model profile. */
 export const GenerationConfigSchema = z.strictObject({
-  capabilities: CapabilitySetSchema.refine(c => c.text && !c.vision),
+  capabilities: CapabilitySetSchema.refine(c => c.text),
   chatMaxTokens: z.enum(['max_tokens', 'max_completion_tokens']).default('max_tokens'),
   chatInstructionRole: z.enum(['system', 'developer']).default('system'),
   chatUsage: z.boolean().default(false),

@@ -1,5 +1,15 @@
 import { ToolRegistry } from '../tool-registry.ts'
-import { editText, insertContent, moveParagraph, organize, replaceCell } from './editing.ts'
+import {
+  addComment,
+  createTable,
+  editTable,
+  editText,
+  findReplace,
+  insertContent,
+  moveParagraph,
+  organize,
+  replaceCell,
+} from './editing.ts'
 import { inspectTable, navigateSource, readComments, readDocument, readProperties } from './reading.ts'
 import { calculator, dateTime } from './utility.ts'
 
@@ -9,6 +19,10 @@ export const agentTools = new ToolRegistry([
   inspectTable,
   readProperties,
   readComments,
+  addComment,
+  findReplace,
+  createTable,
+  editTable,
   editText,
   insertContent,
   organize,

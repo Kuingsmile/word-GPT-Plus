@@ -12,9 +12,19 @@ import {
 
 import { ProviderContinuity } from './continuity.ts'
 import { protocol } from './protocols.ts'
+import { separateThinking } from './reasoning.ts'
 import { RequestDeadline } from './request-deadline.ts'
 import { guardProviderResponse } from './response-guard.ts'
-import { isResponses, normalizedParts, ProviderFailure, record, rememberCall, validateTranscript } from './shared.ts'
+import {
+  displayMessage,
+  isResponses,
+  normalizedParts,
+  ProviderFailure,
+  record,
+  rememberCall,
+  streamFailure,
+  validateTranscript,
+} from './shared.ts'
 
 type EventData = RunEvent extends infer E
   ? E extends RunEvent
@@ -27,6 +37,7 @@ export interface ProviderOptions {
   fetcher: typeof fetch
   timeoutMs?: number
   clock?: () => number
+  sanitize?: (message: string) => string | undefined
 }
 /** One endpoint/credential-owner session. Its private state must be cleared on logout/reload. */
 export class ProductionProvider {
@@ -37,6 +48,7 @@ export class ProductionProvider {
   #clock: () => number
   #timeoutMs?: number
   #states: ProviderContinuity
+  #sanitize: (message: string) => string | undefined
   #active = new Set<AbortController>()
   constructor(options: ProviderOptions) {
     this.#profile = parseContract(EndpointProfileSchema, options.profile)
@@ -44,6 +56,7 @@ export class ProductionProvider {
     this.#fetcher = options.fetcher
     this.#clock = options.clock ?? Date.now
     this.#states = new ProviderContinuity()
+    this.#sanitize = options.sanitize ?? displayMessage
     this.#timeoutMs = options.timeoutMs
     if (this.#timeoutMs !== undefined && (!Number.isFinite(this.#timeoutMs) || this.#timeoutMs <= 0))
       throw new ProviderFailure('invalid_request')
@@ -106,7 +119,11 @@ export class ProductionProvider {
       validateTranscript(invocation.conversation)
       const config = this.#config,
         caps = config.capabilities
-      if ((invocation.tools.length && !caps.tools) || (invocation.responseSchema && !caps.structuredOutput))
+      if (
+        (invocation.tools.length && !caps.tools) ||
+        (invocation.responseSchema && !caps.structuredOutput) ||
+        (!caps.vision && invocation.conversation.turns.some(turn => turn.parts.some(p => p.type === 'image')))
+      )
         throw new ProviderFailure('unsupported')
       if (
         Object.keys(invocation.parameters).some(p => !caps.parameters.includes(p as (typeof caps.parameters)[number]))
@@ -121,16 +138,28 @@ export class ProductionProvider {
         if (dispatched || cancel.signal.aborted)
           throw new ProviderFailure(cancel.signal.aborted ? 'timeout' : 'protocol')
         dispatched = true
-        try {
-          return await guardProviderResponse(
-            await deadline.wait(this.#fetcher(url, { ...init, signal: cancel.signal })),
-            this.#profile.adapter === 'ollama',
-            activity,
-            cancel.signal,
-          )
-        } catch (error) {
-          transportError = error instanceof ProviderFailure ? error : new ProviderFailure('network')
-          throw error
+        // Retry only while opening the response. Never restart a stream after bytes
+        // have reached the SDK or replay a Word action.
+        for (let attempt = 0; ; attempt++) {
+          try {
+            if (cancel.signal.aborted) throw new ProviderFailure('timeout')
+            return await guardProviderResponse(
+              await deadline.wait(this.#fetcher(url, { ...init, signal: cancel.signal })),
+              this.#profile.protocol,
+              activity,
+              cancel.signal,
+            )
+          } catch (error) {
+            const failure = error instanceof ProviderFailure ? error : new ProviderFailure('network')
+            const transient = failure.status
+              ? [429, 502, 503, 504].includes(failure.status) && failure.code !== 'quota'
+              : failure.code === 'network' || failure.code === 'network_unknown'
+            if (!transient || attempt === 2 || cancel.signal.aborted) {
+              transportError = failure
+              throw failure
+            }
+            await deadline.backoff(300 * 2 ** attempt)
+          }
         }
       }
       const pending = new Map<string, { id: string; name: string; args: string; emitted: number; nativeId?: string }>()
@@ -140,20 +169,24 @@ export class ProductionProvider {
         finish: 'stop' | 'tool_calls' | 'length' | undefined,
         output: unknown[] = []
       for await (const piece of deadline.read(
-        protocol({
-          profile: this.#profile,
-          config,
-          invocation,
-          history,
-          fetcher,
-          signal: cancel.signal,
-        }),
+        separateThinking(
+          protocol({
+            profile: this.#profile,
+            config,
+            invocation,
+            history,
+            fetcher,
+            signal: cancel.signal,
+          }),
+        ),
       )) {
         if (cancel.signal.aborted) throw new ProviderFailure('timeout')
         if (piece.type === 'text') {
           if (finish || typeof piece.text !== 'string') throw new ProviderFailure('protocol')
           text += piece.text
           if (piece.text) yield event({ type: 'text_delta', text: piece.text })
+        } else if (piece.type === 'reasoning') {
+          if (piece.text) yield event({ type: 'reasoning_delta', text: piece.text })
         } else if (piece.type === 'call') {
           if (!caps.tools || !invocation.tools.length || finish) throw new ProviderFailure('unsupported')
           const call = pending.get(piece.key) ?? { id: '', name: '', args: '', emitted: 0 }
@@ -221,27 +254,25 @@ export class ProductionProvider {
         yield event(!deadline.timedOut ? { type: 'cancelled' } : { type: 'failed', errorCode: 'timeout' })
       else {
         const cause = transportError ?? error
-        let code: Extract<RunEvent, { type: 'failed' }>['errorCode']
-        if (cause instanceof ProviderFailure) code = cause.code
+        let failure: ProviderFailure
+        if (cause instanceof ProviderFailure) failure = cause
         else {
           const e = typeof cause === 'object' && cause ? record(cause) : {}
           const status = e.status ?? e.status_code
-          code =
-            status === 401
-              ? 'auth'
-              : status === 403
-                ? 'forbidden'
-                : status === 404
-                  ? 'unavailable_model'
-                  : status === 429
-                    ? 'rate_limited'
-                    : status === 400 || status === 422
-                      ? 'invalid_request'
-                      : typeof status === 'number' && status >= 500
-                        ? 'network'
-                        : 'protocol'
+          const upstream = e.error && typeof e.error === 'object' && !Array.isArray(e.error) ? record(e.error) : {}
+          failure = new ProviderFailure(
+            streamFailure(upstream.code ?? e.code),
+            typeof status === 'number' && status >= 100 && status <= 599 ? status : undefined,
+            upstream.message,
+          )
         }
-        yield event({ type: 'failed', errorCode: code })
+        const message = failure.detail && this.#sanitize(failure.detail)
+        yield event({
+          type: 'failed',
+          errorCode: failure.code,
+          ...(failure.status ? { status: failure.status } : {}),
+          ...(message ? { message } : {}),
+        })
       }
     } finally {
       deadline.dispose()

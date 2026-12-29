@@ -1,13 +1,14 @@
 import { ExecutionFailure, type TextChange, type WordEdit } from '@word-gpt-plus/core'
 
 import { applyFormat } from './apply-format.ts'
-import { prepareText } from './apply-text.ts'
+import { literalSearch, prepareText } from './apply-text.ts'
 import type { WordTarget } from './context-reader.ts'
 import { insertContent } from './insert-content.ts'
-import { selectedCellRange } from './table.ts'
+import { changeTable, selectedCellRange } from './table.ts'
 
 export function editTargets(edit: WordEdit) {
   switch (edit.kind) {
+    case 'edit_table':
     case 'insert_content':
       return []
     case 'edit_text':
@@ -16,6 +17,9 @@ export function editTargets(edit: WordEdit) {
       return edit.targetIds
     case 'move_paragraph':
       return [edit.sourceId, edit.destinationId]
+    case 'create_table':
+    case 'add_comment':
+    case 'find_replace':
     case 'replace_cell':
       return edit.targetId ? [edit.targetId] : []
   }
@@ -30,6 +34,52 @@ export async function applyEdit(
   dispatch: () => void,
 ): Promise<number> {
   switch (edit.kind) {
+    case 'add_comment': {
+      const range = edit.targetId ? targets.get(edit.targetId)!.range : host.getSelection()
+      if (typeof range.insertComment !== 'function') throw new ExecutionFailure('unsupported')
+      dispatch()
+      range.insertComment(edit.text)
+      return 1
+    }
+    case 'create_table': {
+      const range = edit.targetId ? targets.get(edit.targetId)!.range : host.getSelection()
+      if (typeof range.insertTable !== 'function') throw new ExecutionFailure('unsupported')
+      dispatch()
+      range.insertTable(
+        edit.rows.length,
+        edit.rows[0]!.length,
+        edit.position === 'before' ? 'Before' : 'After',
+        edit.rows,
+      )
+      return 1
+    }
+    case 'edit_table':
+      return changeTable(host, edit, sync, dispatch)
+    case 'find_replace': {
+      const range = edit.targetId
+        ? targets.get(edit.targetId)!.range
+        : edit.scope === 'selection'
+          ? host.getSelection()
+          : host.body.getRange('Content')
+      const needle = literalSearch(edit.find.replace(/\r?\n/g, '\r'))
+      if (!needle || needle.length > 255) throw new ExecutionFailure('invalid_request')
+      const matches = range.search(needle, {
+        matchCase: edit.matchCase ?? false,
+        matchWholeWord: edit.matchWholeWord ?? false,
+        matchWildcards: false,
+        ignorePunct: false,
+        ignoreSpace: false,
+      })
+      matches.load('items/text')
+      await sync()
+      const changes = matches.items.filter(item => item.text !== edit.replace)
+      if (changes.length) dispatch()
+      for (const item of changes.reverse()) {
+        if (edit.replace) item.insertText(edit.replace, 'Replace')
+        else item.delete()
+      }
+      return changes.length
+    }
     case 'insert_content':
       dispatch()
       insertContent(host, edit, xml)

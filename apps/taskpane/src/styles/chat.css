@@ -3,6 +3,25 @@
   overflow-wrap: anywhere;
 }
 
+.provider-detail {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.thinking {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.thinking p {
+  max-height: min(28vh, 18rem);
+  overflow-y: auto;
+  padding: 6px 10px;
+  border-left: 2px solid var(--border);
+}
+
 .chat-view {
   position: relative;
   display: flex;
@@ -212,8 +231,47 @@
   }
 }
 
-/* An open reference or range picker can leave less room than the overall pane height suggests. */
+/* Measure the area above the composer, including when selection actions are shown. */
+@container conversation (height < 430px) {
+  .chat-column:has(.empty-state) {
+    padding-block: 8px;
+  }
+
+  .empty-state {
+    gap: 6px;
+    padding-block: 2px;
+  }
+
+  .starter-grid {
+    gap: 6px;
+    margin-top: 6px;
+  }
+
+  .starter {
+    min-height: 36px;
+    padding: 5px 9px;
+    row-gap: 4px;
+  }
+
+  .starter-icon {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+  }
+}
+
+@container conversation (height < 350px) {
+  .empty-state:not(.compact-welcome) .welcome-art {
+    display: none;
+  }
+
+  .empty-state h3 {
+    font-size: 19px;
+  }
+}
+
 @container conversation (height < 240px) {
+  .empty-state:not(.compact-welcome) .welcome-text p,
   .compact-welcome .welcome-art {
     display: none;
   }
@@ -284,10 +342,6 @@
   line-height: 1.65;
 }
 
-.turn[data-role='tool'] .assistant-body {
-  font-size: 12.5px;
-}
-
 .turn-actions {
   display: flex;
   flex-wrap: wrap;
@@ -304,6 +358,8 @@
   color: var(--accent);
   border-color: var(--hairline);
   padding-inline: 7px;
+  font-size: 12px;
+  line-height: 1.35;
 }
 
 .insertion-options {
@@ -336,23 +392,6 @@
 
 .insertion-options button:last-child:nth-child(odd) {
   grid-column: 1 / -1;
-}
-
-.tool-record {
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-sm);
-  padding: 6px 10px;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.tool-record > summary {
-  font-weight: 500;
-}
-
-.tool-record p {
-  overflow-wrap: anywhere;
-  margin-top: 4px;
 }
 
 .sources {
@@ -503,12 +542,32 @@
 
 .code-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   padding: 3px 5px 3px 12px;
   border-bottom: 1px solid var(--hairline);
   font-size: 12px;
   color: var(--muted);
+}
+
+.code-heading span {
+  margin-inline-end: auto;
+}
+
+.insert-block {
+  color: var(--accent);
+}
+
+.block-placement {
+  width: auto;
+  max-width: 100%;
+  font-size: 12px;
+}
+
+.table-block > .insert-block {
+  display: flex;
+  margin-inline-start: auto;
 }
 
 .code-block pre {

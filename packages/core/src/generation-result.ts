@@ -13,6 +13,7 @@ export class GenerationResult {
   private terminal: TerminalEvent | undefined
   private input: ProviderInvocation
   text = ''
+  reasoning = ''
   usage: { inputTokens: number; outputTokens: number } | null = null
   constructor(input: ProviderInvocation) {
     this.input = input
@@ -22,6 +23,8 @@ export class GenerationResult {
     const event = this.cursor.accept(incoming)
     if (event.type === 'text_delta') {
       this.text += event.text
+    } else if (event.type === 'reasoning_delta') {
+      this.reasoning += event.text
     } else if (event.type === 'tool_call_delta') {
       const previous = this.calls.get(event.callId) ?? { name: '', args: '' }
       if (event.name && previous.name && event.name !== previous.name) throw new Error('protocol')

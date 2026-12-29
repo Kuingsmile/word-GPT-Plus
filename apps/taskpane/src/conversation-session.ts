@@ -69,6 +69,7 @@ export class ConversationSession {
     const record = stored && (this.saves.latest(stored.id) ?? stored)
 
     if (!record) {
+      this.runtime?.setTransport(null)
       this.runtime = null
       this.chatSnapshot = null
       return
@@ -90,7 +91,9 @@ export class ConversationSession {
   }
   private runtimeChanged(progress = false): void {
     if (progress) {
-      this.progressTimer ??= setTimeout(() => this.publishProgress(), 32)
+      // Throttle Markdown parsing and layout to about ten frames per second.
+      // A terminal event always flushes the complete turn immediately.
+      this.progressTimer ??= setTimeout(() => this.publishProgress(), 96)
       return
     }
     clearTimeout(this.progressTimer)

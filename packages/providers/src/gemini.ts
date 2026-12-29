@@ -57,11 +57,15 @@ export async function* geminiProtocol(r: ProtocolRequest): AsyncGenerator<Piece>
     const candidate = chunk.candidates?.[0]
     if (!candidate) continue
     if (candidate.index !== undefined && candidate.index !== 0) throw new ProviderFailure('protocol')
+    if (finished && !candidate.content?.parts?.length) continue
     if (finished) throw new ProviderFailure('protocol')
     for (const part of candidate.content?.parts ?? []) {
       parts.push(jsonCopy(part))
-      if (part.thought) continue
-      if (part.text) yield { type: 'text', text: part.text }
+      if (part.thought) {
+        if (part.text) yield { type: 'reasoning', text: part.text }
+        continue
+      }
+      if (typeof part.text === 'string') yield { type: 'text', text: part.text }
       else if (part.functionCall) {
         const c = part.functionCall
         if (c.partialArgs || c.willContinue || !c.args || !c.name) throw new ProviderFailure('unsupported')

@@ -37,6 +37,109 @@ test('Switching models on the same provider keeps the conversation without a blo
   assert.equal(requests.length, 2)
 })
 
+test('Hosted and custom model discovery is explicit, uses the selected destination and preserves manual model entry', async t => {
+  const page = await openPane(t, 340, 680)
+  const key = 'test-credential-for-listing'
+  const requests = []
+  await page.route('**/models', async route => {
+    const request = route.request()
+    requests.push({ url: request.url(), auth: request.headers().authorization, method: request.method() })
+    await route.fulfill({
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      json: { data: [{ id: 'beta' }, { id: 'alpha' }, { id: 'beta' }] },
+    })
+  })
+  await button(page, 'Connect model').click()
+  const provider = label(page, 'Provider')
+  const model = label(page, 'Model name')
+  const secret = label(page, 'Provider API key')
+  const available = label(page, 'Available models')
+  await page.getByText('Model options', { exact: true }).click()
+  for (const [id, name] of [
+    ['openai_responses', 'gpt-5.4-mini'],
+    ['anthropic', 'claude-sonnet-5-5'],
+    ['gemini', 'gemini-3.8-flash'],
+    ['deepseek', 'deepseek-flash'],
+    ['openrouter', 'openrouter/auto'],
+  ]) {
+    await provider.selectOption(id)
+    assert.equal(await model.inputValue(), name)
+    assert.equal(await label(page, 'Output token limit').inputValue(), '8192')
+    assert.ok(await label(page, 'This model supports images (vision)').isChecked())
+    assert.ok(await label(page, 'Remember API key on this device').isChecked())
+  }
+  assert.equal(requests.length, 0)
+  for (const [id, url] of [
+    ['openai_responses', 'https://api.openai.com/v1/models'],
+    ['openrouter', 'https://openrouter.ai/api/v1/models'],
+    ['deepseek', 'https://api.deepseek.com/models'],
+    ['compatible_chat', 'https://gateway.example/v1/models'],
+  ]) {
+    await provider.selectOption(id)
+    if (id === 'compatible_chat') await label(page, 'Endpoint base URL').fill('https://gateway.example/v1')
+    await secret.fill(key)
+    await model.fill('')
+    await button(page, 'Fetch models').click()
+    await available.waitFor()
+    assert.deepEqual(requests.at(-1), { url, auth: 'Bearer ' + key, method: 'GET' })
+    assert.deepEqual(await available.locator('option').allTextContents(), ['Choose a model', 'alpha', 'beta'])
+    await available.selectOption('beta')
+    assert.equal(await model.inputValue(), 'beta')
+    await model.fill('private-model')
+    assert.equal(await available.inputValue(), '')
+  }
+  await screenshot(page, 'discovery-340')
+  await audit(page)
+  await button(page, 'Save and use model').click()
+  await label(page, 'Switch model').waitFor()
+  await button(page, 'Connection').click()
+  await button(page, 'Fetch models').click()
+  await available.waitFor()
+  assert.equal(requests.length, 5)
+  assert.equal(requests.at(-1).auth, 'Bearer ' + key)
+  await label(page, 'Endpoint base URL').fill('https://different.example/v1')
+  assert.equal(await available.count(), 0)
+  assert.equal(await secret.inputValue(), '')
+  await button(page, 'Fetch models').click()
+  await page.getByText('Enter an API key for this endpoint.', { exact: true }).waitFor()
+  assert.equal(requests.length, 5)
+  assert.equal(await model.inputValue(), 'private-model')
+})
+
+test('A transient gateway recovers before streaming and Stop cancels pending backoff without replay', async t => {
+  const page = await openPane(t)
+  await connect(page)
+  let attempts = 0
+  const headers = { 'Access-Control-Allow-Origin': '*' }
+  await page.route('http://localhost:11434/v1/chat/completions', async route => {
+    attempts++
+    if (attempts === 3)
+      return route.fulfill({
+        headers,
+        contentType: 'text/plain',
+        body: 'data: {}\n\ndata: {"choices":[{"delta":{"content":"Recovered"},"finish_reason":"end_turn"}]}\n\ndata: [DONE]\n\n',
+      })
+    return route.fulfill({
+      headers,
+      status: attempts === 1 ? 429 : 503,
+      json: { error: { message: 'Upstream temporarily busy' } },
+    })
+  })
+  await send(page, 'Try this')
+  assert.equal(attempts, 3)
+  assert.equal(await page.locator('.markdown').innerText(), 'Recovered')
+  const firstError = page.waitForResponse(response => response.status() === 503)
+  await label(page, 'Message').fill('Stop before next retry')
+  await button(page, 'Send message').click()
+  await firstError
+  await button(page, 'Stop response').click()
+  await button(page, 'Retry generation').waitFor()
+  // Wait past the first retry delay to catch a request that survived Stop.
+  await new Promise(resolve => setTimeout(resolve, 500))
+  assert.equal(attempts, 4)
+  assert.equal(await button(page, 'Copy response').count(), 1)
+})
+
 test('Local Ollama discovery is opt-in, limited to the chosen server and never starts a generation', async t => {
   const page = await openPane(t)
   const requests = []
@@ -95,7 +198,7 @@ test('Loopback HTTP streams Ollama with Word context over a real socket while th
     response.writeHead(200, { 'Content-Type': 'application/x-ndjson' })
     const line = (content, done) =>
       JSON.stringify({ model: 'offline:1b', message: { role: 'assistant', content }, done }) + '\n'
-    const bytes = Buffer.from(line('Local 🌍', false))
+    const bytes = Buffer.from(line('<thi', false) + line('nk>Local thought</think>**Local 🌍**', false))
     const split = bytes.indexOf('🌍') + 1
     response.write(bytes.subarray(0, split))
     response.write(bytes.subarray(split))
@@ -125,6 +228,12 @@ test('Loopback HTTP streams Ollama with Word context over a real socket while th
   await label(page, 'Message').press('Enter')
   await page.getByText('Local 🌍', { exact: true }).first().waitFor()
   await button(page, 'Stop response').waitFor()
+  assert.equal(await page.locator('.streaming.markdown strong').innerText(), 'Local 🌍')
+  const thought = page.getByTestId('thinking')
+  assert.equal(await thought.evaluate(d => d.open), false)
+  await thought.locator('summary').click()
+  assert.equal(await thought.locator('p').innerText(), 'Local thought')
+  await screenshot(page, 'progressive-markdown')
   await page.evaluate(() => {
     globalThis.wordTest.selection = [0, 4]
     globalThis.wordTest.notify()
@@ -132,6 +241,8 @@ test('Loopback HTTP streams Ollama with Word context over a real socket while th
   finish.resolve()
   await page.getByText('Local 🌍 reply', { exact: true }).first().waitFor()
   await button(page, 'Copy response').waitFor()
+  assert.equal(await thought.evaluate(d => d.open), true)
+  assert.equal(await page.locator('.markdown strong').innerText(), 'Local 🌍')
   assert.deepEqual(
     received.map(r => r.method + ' ' + r.url),
     ['GET /api/tags', 'POST /api/chat'],
@@ -146,11 +257,12 @@ test('Loopback HTTP streams Ollama with Word context over a real socket while th
   assert.equal(body.model, 'offline:1b')
   assert.equal(body.stream, true)
   assert.match(body.messages.at(-1).content, /测试请求/)
-  assert.match(body.messages.at(-1).content, /Ship on Monday\./)
+  assert.match(body.messages[0].content, /Ship on Monday\./)
+  assert.doesNotMatch(body.messages.at(-1).content, /Ship on Monday\./)
   assert.match(body.messages.at(-1).content, /Current selection\s+Monday/)
 })
 
-test('Authentication failures keep the request editable without exposing provider diagnostics or replaying it', async t => {
+test('Authentication failures show the HTTP status and upstream message, keep the prompt editable and do not retry', async t => {
   const page = await openPane(t)
   await connect(page)
   let attempts = 0
@@ -158,7 +270,7 @@ test('Authentication failures keep the request editable without exposing provide
     attempts++
     return route.fulfill({
       status: 401,
-      json: { error: { message: 'secret provider error' } },
+      json: { error: { message: 'Project is not authorized for this model.' } },
       headers: { 'Access-Control-Allow-Origin': '*' },
     })
   })
@@ -168,7 +280,7 @@ test('Authentication failures keep the request editable without exposing provide
   assert.match(await page.getByTestId('chat-error').innerText(), /API key/)
   assert.equal(await button(page, 'Retry generation').count(), 0)
   await page.getByText('Request details', { exact: true }).click()
-  assert.doesNotMatch(await page.locator('body').innerText(), /secret provider error/)
+  assert.match(await page.getByTestId('provider-error').innerText(), /HTTP 401[\s\S]*Project is not authorized/)
   await screenshot(page, 'connection-error')
   await audit(page)
   await button(page, 'Check connection').click()
@@ -213,7 +325,8 @@ test('A switch from Chat Completions to Ollama continues the chat with the same 
     ['Continue this project', 'First answer'],
   )
   assert.match(messages.at(-1).content, /What changed\?/)
-  assert.match(messages.at(-1).content, /Ship on Monday/)
+  assert.match(requests[0].messages[0].content, /Ship on Monday/)
+  assert.doesNotMatch(messages.at(-1).content, /Ship on Monday/)
   assert.match(messages.at(-1).content, /Attached notes for the new model/)
   assert.equal(await page.getByRole('checkbox', { name: /Include earlier messages/ }).count(), 0)
 })

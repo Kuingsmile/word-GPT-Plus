@@ -52,6 +52,9 @@ export async function* responsesProtocol(r: ProtocolRequest): AsyncGenerator<Pie
   for await (const e of stream) {
     if (finished) throw new ProviderFailure('protocol')
     switch (e.type) {
+      case 'response.reasoning_summary_text.delta':
+        yield { type: 'reasoning', text: e.delta }
+        break
       case 'response.output_text.delta': {
         const key = `${e.output_index}:${e.content_index}`
         texts.set(key, (texts.get(key) ?? '') + e.delta)
@@ -106,7 +109,7 @@ export async function* responsesProtocol(r: ProtocolRequest): AsyncGenerator<Pie
             } else throw new ProviderFailure('unsupported')
           }
         } else if (e.item.type !== 'reasoning') throw new ProviderFailure('unsupported')
-        // Only encrypted reasoning continuity is retained; private reasoning text/summaries never leave the adapter.
+        // Keep only encrypted continuity in the next request. Displayed summaries are transient.
         items.set(
           e.output_index,
           e.item.type === 'reasoning'
@@ -123,9 +126,9 @@ export async function* responsesProtocol(r: ProtocolRequest): AsyncGenerator<Pie
         yield { type: 'refusal' }
         break
       case 'response.failed':
-        throw new ProviderFailure(streamFailure(e.response.error?.code))
+        throw new ProviderFailure(streamFailure(e.response.error?.code), undefined, e.response.error?.message)
       case 'error':
-        throw new ProviderFailure(streamFailure(e.code))
+        throw new ProviderFailure(streamFailure(e.code), undefined, e.message)
       case 'response.completed':
       case 'response.incomplete':
         if ([...items.values()].some(i => i === null)) throw new ProviderFailure('protocol')

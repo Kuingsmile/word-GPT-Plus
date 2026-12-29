@@ -13,7 +13,7 @@ import { ConversationSession } from './conversation-session.ts'
 import type { WorkspaceRepository } from './data/repository.ts'
 import { DocumentContextStore } from './document-context-store.ts'
 import { type PaneWordPort, requestInstructions, type Workflow } from './document-pipeline.ts'
-import { documentResolver } from './document-request.ts'
+import { documentResolver, selectionResolver } from './document-request.ts'
 import { EditExecution } from './edit-execution.ts'
 import { uiText } from './locales/ui.ts'
 import { wordError } from './locales/word.ts'
@@ -31,6 +31,7 @@ export class ConversationController {
   private disposed = false
   edits!: EditExecution
   private pinnedRecipe: LibraryRecipe | null = null
+  selectionOnly = false
   get requestRecipe(): LibraryRecipe | null {
     return this.pinnedRecipe ? structuredClone(this.pinnedRecipe) : null
   }
@@ -101,6 +102,7 @@ export class ConversationController {
     this.agent.reset()
     if (!this.session.initializing) this.edits.reset()
     this.pinnedRecipe = null
+    this.selectionOnly = false
     this.session.open()
   }
   flush() {
@@ -152,19 +154,39 @@ export class ConversationController {
   rename(id: string, title: string) {
     return this.session.rename(id, title)
   }
-  async send(text: string, workflow: Workflow) {
+  canDelete(id: string) {
+    return (
+      ['persistent', 'memory'].includes(this.repository.mode) &&
+      !this.session.initializing &&
+      (id !== this.runtime?.conversationId || (!this.running && !this.edits.applying))
+    )
+  }
+  async deleteConversation(id: string) {
+    if (!this.canDelete(id)) throw new Error('run_active')
+    if (id === this.runtime?.conversationId) await this.session.requireSaved()
+    if (!this.canDelete(id)) throw new Error('run_active')
+    await this.repository.deleteConversation(id)
+  }
+  private resolveRequest() {
+    return this.selectionOnly
+      ? selectionResolver(this.context.port)
+      : documentResolver(this.context.attachment, this.sources)
+  }
+  async send(text: string, workflow: Workflow, selectionOnly = false) {
     if (this.running || this.edits.applying) throw new Error('run_active')
     if (!this.transport) throw new Error('setup_required')
-    const recipe = this.tasks.current?.task.style ? null : this.tasks.pin()
+    const recipe = selectionOnly || this.tasks.current?.task.style ? null : this.tasks.pin()
     await this.session.prepare()
     if (this.disposed) throw new ContextFailure('cancelled')
     const runtime = this.runtime!
     this.pinnedRecipe = recipe
+    this.selectionOnly = selectionOnly
     this.message = ''
     this.edits.receipt = null
     runtime.setInstructions(requestInstructions(workflow, this.repository.settings, recipe))
-    const resolve = documentResolver(this.context.attachment, this.sources)
-    if (workflow === 'agent') await this.agent.send(runtime, text, resolve)
+    const resolve = this.resolveRequest()
+    if (workflow === 'agent')
+      await this.agent.send(runtime, text, resolve, selectionOnly ? 0 : this.sources.resolve().length)
     else {
       this.agent.reset()
       await runtime.send(text, [], resolve)
@@ -173,7 +195,7 @@ export class ConversationController {
   }
   async retry() {
     if (this.running || this.edits.applying) throw new Error('run_active')
-    await this.runtime?.retry(documentResolver(this.context.attachment, this.sources) ?? null)
+    await this.runtime?.retry(this.resolveRequest() ?? null)
     await this.flush()
   }
   stop(): void {

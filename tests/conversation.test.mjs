@@ -42,6 +42,28 @@ test('A branch stops at the selected answer and remaps all turn and outcome iden
   assert.deepEqual(pane.chatView.contexts, [])
 })
 
+test('Thinking, images and provider details are live-only and excluded from saved and future messages', async t => {
+  const { pane, repo } = await workspace(t)
+  const model = transport(
+    [{ type: 'reasoning_delta', text: 'private notes' }, ...answer('Visible')],
+    [{ type: 'failed', errorCode: 'invalid_request', message: 'Model input too large', status: 400 }],
+  )
+  pane.setTransport(model)
+  await pane.session.prepare()
+  await pane.runtime.send('Describe', [], async () => ({
+    images: [{ type: 'image', mediaType: 'image/png', data: 'YWJj' }],
+    text: '',
+    sources: [],
+  }))
+  assert.equal(pane.chatView.conversation.turns.at(-1).reasoning, 'private notes')
+  assert.equal(model.calls[0].conversation.turns[0].parts[1].data, 'YWJj')
+  await pane.send('Next', 'ask')
+  assert.equal(pane.chatView.error.status, 400)
+  assert.equal(pane.chatView.error.message, 'Model input too large')
+  assert.deepEqual(messages(model.calls[1]), ['Describe', 'Visible', 'Next'])
+  assert.doesNotMatch(repo.exportData(), /private notes|YWJj|Model input too large/)
+})
+
 test('A failed request stays visible but is not sent with a new prompt', async t => {
   const { pane } = await workspace(t)
   const provider = transport(

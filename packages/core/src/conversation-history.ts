@@ -92,7 +92,11 @@ export const StoredConversationV2Schema = z
       !unique(value.outcomes.map(o => o.correlationId))
     )
       return false
-    if (value.conversation.turns.some(t => t.parts.some(p => p.type === 'image_ref' || p.type === 'source_ref')))
+    if (
+      value.conversation.turns.some(t =>
+        t.parts.some(p => p.type === 'image_ref' || p.type === 'source_ref' || p.type === 'image'),
+      )
+    )
       return false
     const byId = new Map(value.conversation.turns.map(turn => [turn.id, turn]))
     const toolTurns = new Set(value.outcomes.filter(o => o.outcome === 'tool_requests').map(o => o.assistantTurnId))

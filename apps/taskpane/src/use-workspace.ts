@@ -62,6 +62,7 @@ export function useWorkspace() {
   }
   function leavePage(): void {
     conversation.stop()
+    conversation.agent.releaseTargets()
     conversation.edits.clearOutline()
   }
   onMounted(() => {

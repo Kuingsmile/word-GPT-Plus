@@ -33,9 +33,15 @@ export class ExecutionFailure extends Error {
   }
 }
 
+export type TrackingNotice = 'unsupported' | 'restore_failed' | 'external_change'
+export interface EditOptions {
+  trackChanges: boolean
+  notice(status: TrackingNotice): void
+}
+
 export interface EditExecutionPort {
   /** Resolve after Word syncs. Return the number of changes made. */
-  apply(edit: WordEdit, signal: Cancellation): Promise<number>
+  apply(edit: WordEdit, signal: Cancellation, options?: EditOptions): Promise<number>
 }
 
 export const DirectReceiptSchema = z.strictObject({
@@ -44,7 +50,17 @@ export const DirectReceiptSchema = z.strictObject({
   id: IdSchema,
   conversationId: IdSchema,
   at: TimestampSchema,
-  action: z.enum(['edit_text', 'insert_content', 'organize', 'move_paragraph', 'replace_cell']),
+  action: z.enum([
+    'edit_text',
+    'insert_content',
+    'organize',
+    'move_paragraph',
+    'replace_cell',
+    'add_comment',
+    'find_replace',
+    'create_table',
+    'edit_table',
+  ]),
   outcome: z.enum(['completed', 'noop', 'cancelled', 'failed', 'unknown']),
   count: z.number().int().nonnegative(),
   code: ExecutionCodeSchema,

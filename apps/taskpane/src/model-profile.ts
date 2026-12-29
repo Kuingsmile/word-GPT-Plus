@@ -48,6 +48,7 @@ export const providerDefaults: Record<ProviderPreset, PresetDefaults> = {
     endpoint: 'https://generativelanguage.googleapis.com/v1beta',
     protocol: 'gemini',
     auth: 'api_key',
+    model: 'gemini-3.8-flash',
   },
   groq: {
     adapter: 'groq',
@@ -74,21 +75,22 @@ export function editModelProfile(saved?: StoredProvider, choice: ProviderPreset 
   return {
     schemaVersion: 1,
     kind: 'stored_provider',
-    rememberKey: false,
+    rememberKey: true,
     id: `profile_${crypto.randomUUID().replaceAll('-', '')}`,
     adapter,
     label: preset.label,
     model: preset.model ?? '',
     endpoint: preset.endpoint,
     temperature: null,
-    maxTokens: adapter === 'ollama' ? 1024 : 2048,
+    maxTokens: 8192,
     azureDeployment: '',
     azureApiVersion: '',
     connection: {
       protocol: preset.protocol,
       auth: preset.auth,
-      contextTokens: adapter === 'ollama' ? 8192 : 32768,
+      contextTokens: 32768,
       tools: true,
+      vision: ['openai_responses', 'anthropic', 'gemini', 'deepseek', 'openrouter'].includes(choice),
     },
   }
 }
@@ -128,7 +130,7 @@ export function createModelConnection(profile: StoredProvider, endpoint: Endpoin
       text: true,
       tools,
       structuredOutput: false,
-      vision: false,
+      vision: profile.connection.vision ?? false,
       usage: true,
       directBrowser: true,
       contextTokens,
@@ -145,6 +147,7 @@ export function createModelConnection(profile: StoredProvider, endpoint: Endpoin
     label: `${endpoint.label} · ${endpoint.model} · ${new URL(endpoint.baseUrl).host}`,
     providerOrigin: new URL(endpoint.baseUrl).origin,
     toolsSupported: tools,
+    visionSupported: generation.capabilities.vision,
     canContinue: id => provider.canContinue(id),
     release: id => provider.release(id),
     stream: (input, signal, continuity) =>

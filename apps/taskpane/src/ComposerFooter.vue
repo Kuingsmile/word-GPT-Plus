@@ -30,6 +30,17 @@
       }}
     </p>
     <p v-if="!connection && models.error" role="status">{{ ui(models.error) }}</p>
+    <p v-if="edits.trackingNotice" class="notice notice-warning" role="alert" data-testid="tracking-notice">
+      {{ ui(trackingWarnings[edits.trackingNotice]) }}
+      <button
+        type="button"
+        class="icon-button icon-button-sm"
+        :aria-label="ui('Dismiss')"
+        @click="edits.trackingNotice = null"
+      >
+        <AppIcon name="close" :size="13" />
+      </button>
+    </p>
     <p v-if="storageMode === 'blocked'">
       {{ ui('Storage is blocked. Open Preferences for export and memory-only recovery.') }}
     </p>
@@ -56,6 +67,11 @@ const { controller } = defineProps<{
 }>()
 const emit = defineEmits<{ connection: [] }>()
 const edits = controller.edits
+const trackingWarnings = {
+  unsupported: 'This Word host cannot enable Track Changes. Edits use the current Word setting.',
+  restore_failed: 'Check Track Changes in Word. The previous setting could not be restored.',
+  external_change: 'The tracking mode changed during the edit. Word kept the new setting.',
+}
 const receipt = computed(() => edits.receipt)
 const status = computed(() => controller.message)
 const storageMode = computed(() => controller.repository.mode)

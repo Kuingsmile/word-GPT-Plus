@@ -19,28 +19,59 @@ for simulated development outside Word.
 
 ## Sending a message
 
-1. The [composer](../apps/taskpane/src/ComposerToolbar.vue) offers **Ask** and **Agent**. The pane captures
-   the active model, instructions and selected references for the request. Writing tasks provide reusable
-   instructions. A style task runs locally in Word.
-2. **Include current document** starts on when connected to Word. At send time the
+1. The [composer](../apps/taskpane/src/ComposerToolbar.vue) saves **Ask** or **Agent** as a workspace
+   preference, including when opening a new or existing chat. A leading `/` opens the searchable task
+   picker. Escape returns focus to the input. A style task runs locally in Word.
+2. **Current document** starts on when connected to Word. At send time the
    [resolver](../apps/taskpane/src/document-request.ts) loads the full body and current selection in
    [one Word sync](../packages/office/src/full-text.ts). It includes selected text as a separate section when
-   present. Blank documents work. Moving the cursor during a response leaves the response intact. The next
-   send reads the latest text. Retry also uses the current attachment settings.
-3. [References](../apps/taskpane/src/source-selection.ts) are selected on add. A pasted text, UTF-8 file or
-   [DOCX body](../apps/taskpane/src/reference-file.ts) contributes its title and full extracted text to either
-   workflow. A [worker](../apps/taskpane/src/docx-worker.ts) unpacks the DOCX. The pane yields to user input
-   while walking long XML documents. Changing models keeps the selection. Changing chats drops the files.
+   present. Blank documents work. A local [selection listener](../packages/office/src/selection.ts)
+   coalesces Word events at 150 ms intervals. It reads only the selection, counts Unicode code points
+   and displays a short preview without moving the cursor or sending a request. Quick actions read
+   the selection again at click time, skip the automatic body, task and files, and preserve draft text.
+   In Agent mode they request a replacement in Word. Ordinary Retry resolves the current attachments again.
+3. [References](../apps/taskpane/src/source-selection.ts) start selected. File picker, drop and image
+   paste share one cancellable reader. Pasted text, UTF-8 text, Markdown, DOCX and text PDFs contribute
+   their titles and extracted text. [File parsing](../apps/taskpane/src/reference-file.ts) loads PDF.js
+   and its worker from the same static build on the first PDF. It extracts selectable text page by page
+   without OCR. A separate [worker](../apps/taskpane/src/docx-worker.ts) unpacks the DOCX.
+   PNG, JPEG, GIF and WebP attachments require a vision-enabled model. The adapters translate the
+   temporary base64 parts to each provider's image format. Changing models keeps the selection.
+   Changing chats drops the files.
    Clicking a matching citation in a reply opens the source list.
 4. The current model receives the conversation's completed messages, including messages from other providers
    and imported chats. Failed attempts and old tool calls are excluded from new prompts. For a plain conversation
    without Word or reference content, use Ask, clear the document toggle and deselect references. Start a new
    chat to leave earlier messages behind.
-5. The [runtime](../packages/core/src/conversation-runtime.ts) streams replies immediately, including replies
-   grounded in Word or references. The UI batches display updates. Markdown rendering does not require quotes
-   or citations. The runtime checks event order, cancellation and terminal status before completing the turn.
-   Provider continuations and full tool results for an Agent request stay in the live run. A cancelled stream
-   cannot append to a later chat.
+5. The [runtime](../packages/core/src/conversation-runtime.ts) checks event order, cancellation and terminal
+   status. The [session](../apps/taskpane/src/conversation-session.ts) publishes progressive Markdown at
+   roughly 96 ms intervals and flushes terminal events immediately. Provider thinking fields, thought
+   parts and split `<think>` tags produce separate reasoning deltas. The collapsed **Thinking** section
+   is transient. Copy, insert, DOCX, saved chats and workspace backups use the answer text only.
+   An adapter can replay native thinking fields or signatures within its live protocol continuation.
+
+## Provider requests and continuity
+
+- The pane sends requests directly to the configured provider. **Fetch models** makes an explicit
+  [GET to the validated base URL plus `/models`](../packages/providers/src/browser/models.ts)
+  for OpenAI Responses, OpenRouter, DeepSeek or a compatible profile. It uses only the matching
+  credential and omits cookies and redirects. Editing the destination cancels discovery. Manual entry
+  stays available. Ollama uses its local tags API. New profiles request up to 8,192 output tokens.
+- The resolver hashes the Word body with SHA-256. The runtime quotes the body as untrusted reference
+  data after the stable instructions and before chat turns. The prefix stays identical across requests
+  and tool continuations while the body and instructions are unchanged. New content, removing the
+  attachment, changing instructions or changing the transport invalidates continuity. The provider
+  still receives the context and decides whether to cache it. No provider cache or cost saving is assumed.
+- A selection, file or image belongs to that request. A provider continuation containing those inputs
+  can support the current tool sequence. Later prompts rebuild from completed chat text to avoid replaying
+  the old attachments. Tool evidence, native provider state and live ranges stay out of IndexedDB.
+- [Provider handling](../packages/providers/src/adapter.ts) tolerates empty gateway chunks, variant
+  completion reasons and mislabeled streams. Compatible Chat endpoints can also return a single
+  JSON completion in response to a streaming request. Transient network failures and HTTP 429, 502, 503 or 504
+  can retry twice before a successful response starts, after 300 and 600 ms. Quota errors are excluded.
+  Stop aborts waits and outstanding requests. A provider may already have processed or billed a request.
+  The client never automatically restarts partial streams or replays a Word edit. Failure cards include
+  HTTP status and bounded upstream messages with credentials redacted when available.
 
 ## Agent and Word tools
 
@@ -54,13 +85,18 @@ content and change it. Without Word, Agent offers the two utility tools.
 | `read_document`, `navigate_source` | Read the body, selection, a section, header, footer, footnote or endnote. Filter by heading, level, keyword or supported page number. Select a returned range or place the cursor at either end. |
 | `read_properties`, `read_comments`, `inspect_table` | Read metadata and comments, or inspect the selected cell or a cell by table, row and column. |
 | `edit_text`, `insert_content` | Edit the selection or returned text targets. Insert plain text or supported Markdown at a placement. |
+| `add_comment`, `find_replace` | Comment on the selection or a returned target. Replace literal matches in the body, selection or target, with optional case and whole-word matching. |
+| `create_table`, `edit_table` | Insert rectangular data before or after a range. Add or remove rows and columns or update multiple cells in the selected or numbered table. Indices start at 1. Validate all cell coordinates and supplied originals before dispatch. |
 | `organize`, `move_paragraph`, `replace_cell` | Apply styles, lists, indents and page breaks, move a paragraph or update cell text. |
 | `get_datetime`, `calculate` | Provide time and arithmetic results without Word. |
 
 The [structural reader](../packages/office/src/context-reader.ts) returns the requested text, formatting and
 target IDs. The Office adapter retains the corresponding Word ranges for the run. A later read of a different
-story leaves earlier ranges available. The local outline uses the same reader. Releasing the ranges ends
-their lifetime. Opening a saved conversation never replays a call.
+story leaves earlier ranges available. [Inline activity](../apps/taskpane/src/ToolRecord.vue) uses
+run-local call IDs to show progress and results. After completion, live targets support jumping to
+the original ranges, including a location picker for multi-paragraph reads. A new request, a different
+chat or model, local editing or outline work, and pane disposal release those ranges. Stopping or
+failing a run releases its handles. Reopened records cannot navigate or replay a call.
 
 [AgentRun](../packages/core/src/agent.ts) processes each batch in order, including multiple writes. A tool
 failure becomes a result the model can use on the next step. The run continues until the model finishes, the
@@ -78,7 +114,9 @@ from the input type. Add labels in [agent.ts](../apps/taskpane/src/locales/agent
 
 [Reply actions](../apps/taskpane/src/ReplyActions.vue) support copy, DOCX download and direct insertion.
 The primary button uses the saved placement, initially **Replace selection**. With a collapsed selection
-it inserts at the cursor. The menu offers all placements and an optional Markdown mode.
+it inserts at the cursor. Markdown formatting starts enabled. The menu offers all placements and a
+plain-text fallback. [Standalone code and table buttons](../apps/taskpane/src/MarkdownMessage.ts)
+use parser source ranges from completed replies to insert just the chosen block.
 [Markdown conversion](../packages/core/src/markdown.ts) and [Word serialization](../packages/office/src/word-parts.ts)
 also power the standalone DOCX download. Downloading a reply or applying a local DOCX template leaves the
 open document unchanged.
@@ -86,8 +124,13 @@ open document unchanged.
 Reply insertion, local organization and Agent edits share the
 [execution path](../apps/taskpane/src/edit-execution.ts). The [Office adapter](../packages/office/src/edit-execution.ts)
 serializes Word operations through the document queue. Text changes check the supplied original text,
-offsets and overlapping ranges before dispatch. A successful final Word sync completes the action. Word keeps
-its existing Track Changes setting. Use Word's own Undo command, once per change as needed.
+offsets and overlapping ranges before dispatch. A successful final Word sync completes the action.
+By default Word keeps its tracking setting. **Edit with Track Changes** opts Agent writes into
+[native tracking](../packages/office/src/tracking.ts). Independent Word batches on the same queue
+set TrackAll before dispatch and restore the previous mode in cleanup, including after cancellation
+or failure. If someone changes the mode during the write, the pane preserves that choice. Unsupported
+hosts retain the current setting and display a notice. If cleanup fails, check the mode in Word.
+Use Word's own Undo command, once per change as needed.
 
 Stop cancels future work. A change already submitted to Word may finish. A lost sync response after dispatch
 produces an uncertain result and the pane shows the Office error code when available. Inspect Word before
@@ -104,8 +147,13 @@ also edit Word. Older receipt records remain readable as history.
   when returning to a client with an older record schema.
 - Streaming updates are coalesced into checkpoints. Only an acknowledged snapshot can leave the pending queue.
   Export includes the latest pending conversations, including when persistence is blocked.
-- Credentials are scoped to a profile and endpoint. Remembered keys have a separate store. New profiles default
-  to session-only keys. Treat scripts on the add-in origin as trusted code.
+- The [repository](../apps/taskpane/src/data/repository.ts) validates an individual conversation,
+  receipt or preferences record and checks affected references against the latest queued state.
+  Full workspace validation still applies to imports, exports and multi-record changes. Confirming
+  a deletion in the drawer or Preferences removes that chat and its receipts without requiring a backup.
+- Credentials are scoped to a profile and endpoint. New profiles default to **Remember API key on this
+  device** in a separate IndexedDB store. Clear the checkbox before saving for session-only use.
+  Scripts on the add-in origin can read saved keys. Backups exclude credentials.
 - Backups include saved conversations and receipt history. They exclude saved keys, unsent composer text,
   live Word ranges and attachments. [Tool summaries](../packages/core/src/tool-history.ts), messages and
   replies can contain private details. The transcript download contains visible user and assistant text.
@@ -153,5 +201,8 @@ and any displayed diagnostic code. Keep keys and document contents out of issue 
   reach the selected model. Test Stop and Retry with a slow provider.
 - Insert a reply at the cursor, replace a selection, append at the end and insert a Markdown list and table.
   Verify Undo with Track Changes both on and off. Inspect surrounding styles, fields, pictures and bookmarks.
-- Ask Agent to read several stories, navigate back, update a cell and make multiple edits. Check the results
-  and Word's own undo stack. Check permission failures and connection loss using a separate copy.
+- Drag in a PDF, paste an image, compare vision and text-only profiles and confirm removing the items
+  excludes them from the next message. Check keyboard navigation and the selection count while typing.
+- Ask Agent to read several stories, navigate back, add a comment, replace matches and update a table.
+  Check TrackAll restoration and Word's undo stack. Test permission failures and connection loss using
+  a separate copy.

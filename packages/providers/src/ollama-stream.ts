@@ -1,26 +1,11 @@
-import { ProviderFailure, record } from './shared.ts'
+import { checkResponseStatus } from './response-guard.ts'
+import { ProviderFailure, record, streamFailure } from './shared.ts'
 
 /** Ollama 0.6.4 logs and skips invalid JSON lines. Reject them before the SDK can observe/log them.
  * Hold the terminal row until EOF so SDK early-return cannot hide a malformed/trailing stream.
  */
 export async function guardOllamaResponse(response: Response): Promise<Response> {
-  if (!response.ok) {
-    await response.body?.cancel()
-    const status = response.status
-    throw new ProviderFailure(
-      status === 401
-        ? 'auth'
-        : status === 403
-          ? 'forbidden'
-          : status === 404
-            ? 'unavailable_model'
-            : status === 429
-              ? 'quota'
-              : status === 400 || status === 422
-                ? 'invalid_request'
-                : 'network',
-    )
-  }
+  await checkResponseStatus(response)
   if (!response.body || !/^application\/(?:x-ndjson|json)(?:;|$)/i.test(response.headers.get('content-type') ?? ''))
     throw new ProviderFailure('protocol')
   const reader = response.body.getReader(),
@@ -39,7 +24,11 @@ export async function guardOllamaResponse(response: Response): Promise<Response>
     } catch {
       throw new ProviderFailure('protocol')
     }
-    if (value.error) throw new ProviderFailure('protocol')
+    if (value.error) {
+      if (typeof value.error === 'string') throw new ProviderFailure('protocol', undefined, value.error)
+      const detail = record(value.error)
+      throw new ProviderFailure(streamFailure(detail.code), undefined, detail.message)
+    }
     if (value.done === true) terminal = line + '\n'
     else if (value.done !== false) throw new ProviderFailure('protocol')
     else lines.push(line + '\n')
@@ -50,6 +39,7 @@ export async function guardOllamaResponse(response: Response): Promise<Response>
         try {
           while (!lines.length && !ended) {
             const next = await reader.read()
+            if (ended) return
             if (next.done) {
               buffer += decoder.decode()
               if (buffer) parseLine(buffer)
@@ -68,13 +58,17 @@ export async function guardOllamaResponse(response: Response): Promise<Response>
           }
           if (lines.length) controller.enqueue(encoder.encode(lines.shift()!))
           else controller.close()
-        } catch {
-          controller.error(new ProviderFailure('protocol'))
+        } catch (error) {
+          if (ended) return
+          ended = true
+          controller.error(error instanceof ProviderFailure ? error : new ProviderFailure('protocol'))
           await reader.cancel().catch(() => undefined)
+          reader.releaseLock()
         }
       },
       async cancel() {
         if (!ended) {
+          ended = true
           await reader.cancel().catch(() => undefined)
           reader.releaseLock()
         }

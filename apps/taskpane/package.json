@@ -8,6 +8,7 @@
     "@word-gpt-plus/office": "workspace:*",
     "@word-gpt-plus/providers": "workspace:*",
     "fflate": "0.8.3",
+    "pdfjs-dist": "6.5.438",
     "vue": "3.5.44"
   }
 }

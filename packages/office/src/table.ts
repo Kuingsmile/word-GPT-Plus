@@ -1,4 +1,4 @@
-import { ExecutionFailure, type TableInfo, type TableRequest } from '@word-gpt-plus/core'
+import { ExecutionFailure, type TableInfo, type TableRequest, type WordEdit } from '@word-gpt-plus/core'
 
 type Sync = () => Promise<void>
 
@@ -15,22 +15,19 @@ export async function selectedCellRange(host: Word.Document, sync: Sync) {
   return cell.body.getRange('Content')
 }
 
+async function resolveTable(host: Word.Document, index: number | undefined, sync: Sync) {
+  if (!index) return selectedCell(host, sync)
+  const tables = host.body.tables
+  tables.load({ rowCount: true, $top: index })
+  await sync()
+  const table = tables.items[index - 1]
+  if (!table) throw new ExecutionFailure('invalid_request')
+  return { table, cell: undefined }
+}
+
 export async function inspectTable(host: Word.Document, request: TableRequest, targetId: string, sync: Sync) {
-  let table: Word.Table
-  let selected: Word.TableCell | undefined
-  if (request.table) {
-    const tables = host.body.tables
-    tables.load({ rowCount: true, $top: request.table })
-    await sync()
-    const item = tables.items[request.table - 1]
-    if (!item) throw new ExecutionFailure('invalid_request')
-    table = item
-  } else {
-    const current = await selectedCell(host, sync)
-    table = current.table
-    selected = current.cell
-    selected.load('rowIndex,cellIndex')
-  }
+  const { table, cell: selected } = await resolveTable(host, request.table, sync)
+  selected?.load('rowIndex,cellIndex')
   table.load('values')
   await sync()
   const cells = table.values
@@ -51,4 +48,50 @@ export async function inspectTable(host: Word.Document, request: TableRequest, t
     cells,
   }
   return { info, range }
+}
+
+export async function changeTable(
+  host: Word.Document,
+  edit: Extract<WordEdit, { kind: 'edit_table' }>,
+  sync: Sync,
+  dispatch: () => void,
+) {
+  const { table } = await resolveTable(host, edit.table, sync)
+  table.load('values')
+  await sync()
+  const { values } = table
+  if (edit.action === 'update_cells') {
+    if (!edit.cells?.length) throw new ExecutionFailure('invalid_request')
+    // Validate the entire batch before queuing the first write. Avoid table.values =
+    // so formatting and formulas in unrelated cells remain untouched.
+    const changes = edit.cells.flatMap(({ row, column, original, text }) => {
+      const current = values[row - 1]?.[column - 1]
+      if (current === undefined) throw new ExecutionFailure('invalid_request')
+      if (original !== undefined && original !== current) throw new ExecutionFailure('stale_target')
+      return current === text ? [] : [{ range: table.getCell(row - 1, column - 1).body.getRange('Content'), text }]
+    })
+    if (changes.length) dispatch()
+    for (const { range, text } of changes) range.insertText(text, 'Replace')
+    return changes.length
+  }
+  const rows = values.length
+  const columns = values[0]?.length ?? 0
+  if (!columns || values.some(row => row.length !== columns)) throw new ExecutionFailure('unsupported')
+  const count = edit.count ?? 1
+  const isRow = edit.action.endsWith('_rows')
+  const size = isRow ? rows : columns
+  if (edit.action.startsWith('add_')) {
+    if (size + count > (isRow ? 32767 : 63)) throw new ExecutionFailure('invalid_request')
+    const position = edit.position === 'start' ? 'Start' : 'End'
+    dispatch()
+    if (isRow) table.addRows(position, count)
+    else table.addColumns(position, count)
+  } else {
+    const index = (edit.index ?? 0) - 1
+    if (index < 0 || count >= size || index + count > size) throw new ExecutionFailure('invalid_request')
+    dispatch()
+    if (isRow) table.deleteRows(index, count)
+    else table.deleteColumns(index, count)
+  }
+  return count
 }

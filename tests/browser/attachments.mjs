@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+import { strToU8, zipSync } from 'fflate'
+
+import { audit, button, connect, label, mockChat, openPane, openWord, screenshot, send } from './support.mjs'
+
+// A small, local PDF with a real page, content stream, font and xref table.
+function samplePdf() {
+  const stream = 'BT /F1 16 Tf 40 120 Td (Extracted from PDF) Tj ET\n'
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 240 160] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    '<< /Length ' + stream.length + ' >>\nstream\n' + stream + 'endstream',
+  ]
+  let data = '%PDF-1.4\n'
+  const offsets = ['0000000000 65535 f ']
+  for (const [i, object] of objects.entries()) {
+    offsets.push(String(data.length).padStart(10, '0') + ' 00000 n ')
+    data += i + 1 + ' 0 obj\n' + object + '\nendobj\n'
+  }
+  const xref = data.length
+  data +=
+    'xref\n0 ' +
+    offsets.length +
+    '\n' +
+    offsets.join('\n') +
+    '\ntrailer\n<< /Size ' +
+    offsets.length +
+    ' /Root 1 0 R >>\nstartxref\n' +
+    xref +
+    '\n%%EOF\n'
+  return Buffer.from(data)
+}
+
+const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
+async function files(page, method, entries) {
+  const transfer = await page.evaluateHandle(rows => {
+    const data = new globalThis.DataTransfer()
+    for (const [name, type, base64] of rows) {
+      const bytes = Uint8Array.from(globalThis.atob(base64), s => s.charCodeAt(0))
+      data.items.add(new globalThis.File([bytes], name, { type }))
+    }
+    return data
+  }, entries)
+  try {
+    const input = label(page, 'Message')
+    if (method === 'paste') {
+      const cancelled = await input.evaluate(
+        (el, data) =>
+          !el.dispatchEvent(
+            new globalThis.ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+          ),
+        transfer,
+      )
+      assert.equal(cancelled, true)
+    } else {
+      await input.dispatchEvent('dragover', { dataTransfer: transfer })
+      await page.getByText('Drop files or images to attach').waitFor()
+      await input.dispatchEvent('drop', { dataTransfer: transfer })
+    }
+  } finally {
+    await transfer.dispose()
+  }
+}
+
+test('Drag and drop uses local PDF and DOCX readers, text files and vision, with no eager PDF download or image replay', async t => {
+  const page = await openPane(t, 350, 700)
+  const pdfRequests = []
+  page.on('request', request => {
+    if (/\/pdf[.-]/.test(new URL(request.url()).pathname)) pdfRequests.push(request.url())
+  })
+  await connect(page)
+  const requests = await mockChat(page, ['All five files', 'Now text only'])
+  await label(page, 'Message').fill('What do these contain?')
+  const docx = zipSync({
+    'word/document.xml': strToU8(
+      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Office reference</w:t></w:r></w:p></w:body></w:document>',
+    ),
+  })
+  const base64 = value => Buffer.from(value).toString('base64')
+  await files(page, 'drop', [
+    ['notes.txt', 'text/plain', base64('Plain reference')],
+    ['summary.md', 'text/markdown', base64('# Markdown reference')],
+    ['memo.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', base64(docx)],
+    ['sketch.png', 'image/png', png],
+  ])
+  await button(page, 'References · 4 selected').waitFor()
+  assert.equal(pdfRequests.length, 0)
+  assert.ok(await button(page, 'Send message').isDisabled())
+  const warning = page.getByText('Choose a model with vision or deselect the images before sending.')
+  await warning.waitFor()
+  await files(page, 'drop', [['report.pdf', 'application/pdf', base64(samplePdf())]])
+  await button(page, 'References · 5 selected').click()
+  assert.ok(pdfRequests.some(url => url.includes('/pdf-')))
+  assert.ok(pdfRequests.some(url => url.includes('pdf.worker')))
+  assert.ok(pdfRequests.every(url => new URL(url).origin === new URL(page.url()).origin))
+  await page.getByTestId('reference-preview').last().locator('summary').click()
+  assert.match(await page.getByTestId('reference-preview').last().locator('pre').innerText(), /Extracted from PDF/)
+  assert.ok(
+    await page
+      .getByTestId('reference-preview')
+      .last()
+      .locator('pre')
+      .evaluate(el => {
+        const tray = el.closest('.tool-tray-body').getBoundingClientRect()
+        const rect = el.getBoundingClientRect()
+        return rect.top >= tray.top && rect.bottom <= tray.bottom + 1
+      }),
+  )
+  assert.equal(await page.locator('.image-preview').evaluate(el => el.naturalWidth), 1)
+  assert.equal(requests.length, 0)
+  assert.ok(
+    await warning.evaluate(el => {
+      const dock = el.closest('.dock-panels').getBoundingClientRect()
+      const rect = el.getBoundingClientRect()
+      return rect.top >= dock.top && rect.bottom <= dock.bottom
+    }),
+  )
+  await screenshot(page, 'pdf-and-images')
+  await button(page, 'Close').click()
+  await button(page, 'Connection').click()
+  await page.getByText('Model options', { exact: true }).click()
+  await label(page, 'This model supports images (vision)').check()
+  await button(page, 'Save and use model').click()
+  await button(page, 'Send message').click()
+  await button(page, 'Copy response').waitFor()
+  const parts = requests[0].messages.at(-1).content
+  assert.deepEqual(
+    parts.map(part => part.type),
+    ['text', 'image_url'],
+  )
+  assert.equal(parts[1].image_url.url, 'data:image/png;base64,' + png)
+  assert.match(
+    parts[0].text,
+    /Plain reference[\s\S]*Markdown reference[\s\S]*Office reference[\s\S]*\[S4\] report.pdf\nExtracted from PDF/,
+  )
+  await button(page, 'References · 5 selected').click()
+  await button(page, 'Clear references').click()
+  await button(page, 'Close').click()
+  await send(page, 'Check again')
+  assert.doesNotMatch(JSON.stringify(requests[1]), /image_url|Extracted from PDF|Office reference/)
+  await audit(page)
+})
+
+test('Pasting an image preserves the draft, and invalid images and scanned PDFs leave earlier references intact', async t => {
+  const page = await openWord(t)
+  await connect(page)
+  await label(page, 'Message').fill('Unsent notes')
+  await files(page, 'paste', [['image.png', 'image/png', png]])
+  await button(page, 'References · 1 selected').click()
+  assert.equal(await label(page, 'Message').inputValue(), 'Unsent notes')
+  assert.equal(await page.locator('.image-preview').getAttribute('src'), 'data:image/png;base64,' + png)
+  const picker = page.getByTestId('source-panel').locator('[type=file]')
+  await picker.setInputFiles({ name: 'spoofed.png', mimeType: 'image/png', buffer: Buffer.from('not an image') })
+  await page.getByText(/Could not read a file/).waitFor()
+  await picker.setInputFiles({
+    name: 'empty.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from(samplePdf().toString().replace('Extracted from PDF', ' '.repeat(18))),
+  })
+  await page.getByText(/No readable PDF text/).waitFor()
+  assert.equal(await page.getByTestId('reference-preview').count(), 1)
+  await label(page, 'Include reference · image.png').uncheck()
+  await button(page, 'Close').click()
+  assert.ok(await button(page, 'Send message').isEnabled())
+  assert.equal(await label(page, 'Message').inputValue(), 'Unsent notes')
+})

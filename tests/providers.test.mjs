@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test'
 
 import { editModelProfile, modelEndpoint } from '../apps/taskpane/src/model-profile.ts'
 import { generationPath } from '../packages/core/src/provider-io.ts'
-import { DirectProvider } from '../packages/providers/src/browser/index.ts'
+import { DirectProvider, listModels } from '../packages/providers/src/browser/index.ts'
 import { guardProviderResponse } from '../packages/providers/src/response-guard.ts'
 import { at } from './fixtures.mjs'
 
@@ -224,7 +224,7 @@ for (const [kind, response] of Object.entries({
       )
   })
 }
-test('Upstream status and large JSON errors never include the response body or cause automatic retries', async t => {
+test('HTTP errors retain status, bound and redact the message, and only retry temporary failures', async t => {
   for (const [status, code, expected] of [
     [401, 'invalid_api_key', 'auth'],
     [403, 'permission_denied', 'forbidden'],
@@ -241,13 +241,39 @@ test('Upstream status and large JSON errors never include the response body or c
       t,
       'compatible_chat',
       () =>
-        new Response(JSON.stringify({ error: { message: 'upstream private text'.repeat(1000), code } }), { status }),
+        new Response(
+          JSON.stringify({ error: { message: token + ' upstream detail'.repeat(1000), code, debug: 'private text' } }),
+          { status },
+        ),
     )
     const events = await Array.fromAsync(provider.stream(invocation()))
     assert.equal(events.at(-1).errorCode, expected, String(status))
     assert.equal(events.length, 2)
-    assert.equal(requests.length, 1)
+    assert.equal(requests.length, [429, 503].includes(status) && expected !== 'quota' ? 3 : 1)
+    assert.equal(events.at(-1).status, status)
+    if (status !== 302) {
+      assert.match(events.at(-1).message, /upstream detail/)
+      assert.equal(events.at(-1).message.length, 1024)
+    }
     assert.doesNotMatch(JSON.stringify(events), /private text|inert-test-token/)
+  }
+})
+test('HTTP 200 stream errors retain the upstream message without exposing credentials or retrying', async t => {
+  for (const [kind, response] of [
+    ['ollama', () => Response.json({ error: 'Model does not support images' })],
+    ['compatible_chat', () => sse([{ error: { code: 'context_length_exceeded', message: 'Context limit ' + token } }])],
+    ['compatible_chat', () => Response.json({ error: { message: 'Context limit ' + token } })],
+  ]) {
+    const { provider, requests } = setup(t, kind, response)
+    const events = await Array.fromAsync(provider.stream(invocation()))
+    assert.equal(events.at(-1).type, 'failed')
+    assert.equal(requests.length, 1)
+    assert.equal(
+      events.at(-1).message,
+      kind === 'ollama' ? 'Model does not support images' : 'Context limit [redacted]',
+      kind,
+    )
+    assert.doesNotMatch(JSON.stringify(events), /inert-test-token/)
   }
 })
 test('Malformed and truncated streams cannot be mistaken for completed text', async t => {
@@ -342,6 +368,219 @@ for (const kind of ['compatible_chat', 'openai_responses']) {
   })
 }
 
+test('Gateway keepalives, variant MIME, sparse usage, unknown stop markers and split thinking tags', async t => {
+  const { provider } = setup(t, 'compatible_chat', () => {
+    const stream = sse([
+      {},
+      { choices: [] },
+      { usage: {} },
+      { choices: [{ delta: { reasoning_content: 'Analysis ' } }] },
+      ...['<th', 'ink>first', ' step</thi', 'nk>Visible', ' <', ' 2'].map(content => ({
+        choices: [{ delta: { content } }],
+      })),
+      { choices: [{ finish_reason: 'eos_token' }] },
+      { choices: [{ delta: null }] },
+    ])
+    return new Response(stream.body, { headers: { 'Content-Type': 'application/json' } })
+  })
+  const result = await Array.fromAsync(provider.stream(invocation()))
+  assert.equal(result.at(-1).finishReason, 'stop')
+  assert.equal(
+    result
+      .filter(e => e.type === 'text_delta')
+      .map(e => e.text)
+      .join(''),
+    'Visible < 2',
+  )
+  assert.equal(
+    result
+      .filter(e => e.type === 'reasoning_delta')
+      .map(e => e.text)
+      .join(''),
+    'Analysis first step',
+  )
+})
+
+test(
+  'Compatible gateways may send blank SSE heartbeats or a single complete Chat response',
+  { timeout: 3000 },
+  async t => {
+    const content = 'A 🌏 reply'
+    const message = { role: 'assistant', content, reasoning_content: 'Private' }
+    const completion = { choices: [{ message, finish_reason: 'stop' }] }
+    const streamed = { choices: [{ delta: message, finish_reason: 'stop' }] }
+    for (const body of [
+      'data: \r\n\r\ndata: null\n\ndata:\n\ndata: ' + JSON.stringify(streamed) + '\r\n\r\ndata: [DONE]\n\n',
+      JSON.stringify(completion, null, 2),
+      'data: ' + JSON.stringify(completion) + '\n\ndata: [DONE]\n\n',
+    ]) {
+      const bytes = new TextEncoder().encode(body)
+      const { provider, requests } = setup(
+        t,
+        'compatible_chat',
+        () =>
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                for (let i = 0; i < bytes.length; i += 3) controller.enqueue(bytes.slice(i, i + 3))
+                controller.close()
+              },
+            }),
+          ),
+      )
+      const events = await Array.fromAsync(provider.stream(invocation()))
+      assert.equal(events.at(-1).type, 'completed')
+      assert.equal(events.find(e => e.type === 'reasoning_delta').text, 'Private')
+      assert.equal(events.find(e => e.type === 'text_delta').text, content)
+      assert.equal(requests.length, 1)
+    }
+  },
+)
+
+test('Only provider-supplied thinking is surfaced, with signatures and hidden blocks kept out of events', async t => {
+  const streams = {
+    anthropic: () =>
+      sse(
+        [
+          {
+            type: 'message_start',
+            message: {
+              id: 'a',
+              type: 'message',
+              model: 'm',
+              role: 'assistant',
+              content: [],
+              usage: { input_tokens: 1, output_tokens: 0 },
+            },
+          },
+          { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } },
+          { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'Steps' } },
+          { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'hidden' } },
+          { type: 'content_block_stop', index: 0 },
+          { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } },
+          { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text } },
+          { type: 'content_block_stop', index: 1 },
+          { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 3 } },
+          { type: 'message_stop' },
+        ],
+        true,
+      ),
+    gemini: () =>
+      new Response(
+        'data: ' +
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  role: 'model',
+                  parts: [{ thought: true, text: 'Steps', thoughtSignature: 'hidden' }, { text }],
+                },
+                finishReason: 'STOP',
+              },
+            ],
+          }) +
+          '\n\n',
+      ),
+    ollama: () => Response.json({ message: { thinking: 'Steps', content: text }, done: true }),
+  }
+  for (const [kind, stream] of Object.entries(streams)) {
+    const { provider } = setup(t, kind, stream)
+    const result = await Array.fromAsync(provider.stream(invocation()))
+    assert.equal(result.at(-1).finishReason, 'stop', kind + JSON.stringify(result))
+    assert.equal(result.find(e => e.type === 'reasoning_delta').text, 'Steps')
+    assert.equal(result.find(e => e.type === 'text_delta').text, text)
+    assert.doesNotMatch(JSON.stringify(result), /hidden/)
+  }
+})
+
+test('Vision is opt-in and encodes native inline image parts for every provider family', async t => {
+  const input = invocation()
+  input.conversation.turns[0].parts.push({ type: 'image', mediaType: 'image/png', data: 'YWJj' })
+  const off = setup(t, 'compatible_chat', chatResponse)
+  assert.equal((await Array.fromAsync(off.provider.stream(input))).at(-1).errorCode, 'unsupported')
+  assert.equal(off.requests.length, 0)
+  for (const [kind, stream] of Object.entries({
+    compatible_chat: chatResponse,
+    openai_responses: responsesResponse,
+    ollama: ollamaResponse,
+    anthropic: anthropicResponse,
+    gemini: geminiResponse,
+  })) {
+    const { provider, requests } = setup(t, kind, stream, {
+      generation: { capabilities: { ...generation.capabilities, vision: true } },
+    })
+    const events = await Array.fromAsync(provider.stream(input, undefined, 'none'))
+    assert.equal(events.at(-1).type, 'completed', kind)
+    const body = JSON.parse(requests[0].init.body)
+    if (kind === 'compatible_chat')
+      assert.equal(body.messages.at(-1).content[1].image_url.url, 'data:image/png;base64,YWJj')
+    if (kind === 'openai_responses') assert.equal(body.input[0].content[1].image_url, 'data:image/png;base64,YWJj')
+    if (kind === 'anthropic')
+      assert.deepEqual(body.messages[0].content[1].source, { type: 'base64', media_type: 'image/png', data: 'YWJj' })
+    if (kind === 'gemini')
+      assert.deepEqual(body.contents[0].parts[1].inlineData, { mimeType: 'image/png', data: 'YWJj' })
+    if (kind === 'ollama') assert.deepEqual(body.messages.at(-1).images, ['YWJj'])
+  }
+})
+
+test('Model discovery scopes authentication and GET to each validated base URL', async t => {
+  const signal = new AbortController().signal
+  for (const kind of ['compatible_chat', 'deepseek', 'openrouter', 'openai_responses']) {
+    const { endpoint } = setup(t, kind, chatResponse)
+    const ids = await listModels(endpoint, token, signal, async (url, init) => {
+      assert.equal(url, endpoint.baseUrl + '/models')
+      assert.equal(init.method, 'GET')
+      assert.equal(init.credentials, 'omit')
+      assert.equal(init.redirect, 'error')
+      assert.equal(init.headers.get('authorization'), 'Bearer ' + token)
+      assert.equal(init.body, undefined)
+      return Response.json({ data: [{ id: 'z' }, { id: 'org/model:free' }, { id: 'z' }, { id: '<html>' }, null] })
+    })
+    assert.deepEqual(ids, ['org/model:free', 'z'])
+    await assert.rejects(listModels({ ...endpoint, baseUrl: 'http://insecure.test' }, token, signal), {
+      code: 'invalid_contract',
+    })
+    await assert.rejects(listModels(endpoint, '', signal), { code: 'auth' })
+  }
+  const { endpoint } = setup(t, 'compatible_chat', chatResponse)
+  await listModels({ ...endpoint, auth: 'none' }, token, signal, async (_url, init) => {
+    assert.equal(init.headers.has('authorization'), false)
+    return Response.json({ data: [] })
+  })
+  await assert.rejects(
+    listModels(endpoint, token, signal, async () =>
+      Response.json({ error: { message: 'Key ' + token + ' expired' } }, { status: 401 }),
+    ),
+    { code: 'auth', status: 401, detail: 'Key [redacted] expired' },
+  )
+})
+
+test('Retry opening a transient connection, stop during backoff, and never retry a broken stream', async t => {
+  let count = 0
+  const { provider, requests } = setup(t, 'compatible_chat', () => {
+    if (++count === 1) throw new TypeError('network unavailable')
+    if (count === 2) return new Response('', { status: 502 })
+    return chatResponse()
+  })
+  const events = await Array.fromAsync(provider.stream(invocation()))
+  assert.equal(events.at(-1).type, 'completed')
+  assert.equal(requests.length, 3)
+  assert.equal(new Set(requests.map(r => r.init.body)).size, 1)
+  const controller = new AbortController()
+  const stopped = setup(t, 'compatible_chat', () => {
+    setTimeout(() => controller.abort(), 25)
+    return new Response('', { status: 504 })
+  })
+  assert.equal(
+    (await Array.fromAsync(stopped.provider.stream(invocation(), controller.signal))).at(-1).type,
+    'cancelled',
+  )
+  assert.equal(stopped.requests.length, 1)
+  const broken = setup(t, 'compatible_chat', () => sse([{ choices: [{ delta: { content: 'partial' } }] }]))
+  assert.equal((await Array.fromAsync(broken.provider.stream(invocation()))).at(-1).type, 'failed')
+  assert.equal(broken.requests.length, 1)
+})
+
 test('Response validation preserves multi-byte Unicode split between network packets', async () => {
   const bytes = new TextEncoder().encode('A𠮷你🙂B')
   let cursor = 0
@@ -355,7 +594,7 @@ test('Response validation preserves multi-byte Unicode split between network pac
       }),
       { headers: { 'Content-Type': 'text/event-stream' } },
     ),
-    false,
+    'responses',
   )
   assert.equal(await result.text(), 'A𠮷你🙂B')
 })

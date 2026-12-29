@@ -17,7 +17,7 @@
         <ul v-show="toolMenu" id="tool-menu" class="tool-menu" :aria-label="ui('Add references and tools')">
           <li>
             <button type="button" :disabled="busy" aria-haspopup="dialog" @click="openTasks">
-              <AppIcon name="sparkles" :size="16" />{{ ui('Writing tasks') }}
+              <AppIcon name="sparkles" :size="16" />{{ ui('Writing tasks') }}<kbd aria-hidden="true">/</kbd>
             </button>
           </li>
           <li>
@@ -38,16 +38,19 @@
           </li>
         </ul>
       </span>
-      <select
-        v-model="workflow"
-        class="chip-select"
-        :aria-label="ui('Workflow')"
-        :title="ui('Workflow')"
-        :disabled="busy"
-      >
-        <option value="ask">{{ ui('Ask') }}</option>
-        <option value="agent">{{ ui('Agent') }}</option>
-      </select>
+      <div class="segmented workflow" role="group" :aria-label="ui('Workflow')">
+        <button
+          v-for="mode in modes"
+          :key="mode"
+          type="button"
+          :disabled="busy"
+          :aria-pressed="workflow === mode"
+          @click="workflow = mode"
+        >
+          <AppIcon v-if="mode === 'agent'" name="bolt" :size="13" />
+          {{ ui(mode === 'ask' ? 'Ask' : 'Agent') }}
+        </button>
+      </div>
     </div>
     <div class="composer-actions">
       <button
@@ -97,6 +100,7 @@ const { controller, visible, busy } = defineProps<{
   sendDisabled: boolean
 }>()
 const workflow = defineModel<Workflow>({ required: true })
+const modes = ['ask', 'agent'] as const
 export type ComposerTool = '' | 'sources' | 'organization' | 'template'
 const tool = defineModel<ComposerTool>('tool', { required: true })
 const emit = defineEmits<{ connection: []; tasks: []; stop: [] }>()

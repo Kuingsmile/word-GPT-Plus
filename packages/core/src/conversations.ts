@@ -43,7 +43,19 @@ export const ProviderProfileSchema = z
   })
   .refine(value => value.capabilities.directBrowser)
 export type ProviderProfile = z.infer<typeof ProviderProfileSchema>
+// Inline image bytes exist only on the live invocation, never in a saved transcript.
+export const ImagePartSchema = z.strictObject({
+  type: z.literal('image'),
+  mediaType: z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif']),
+  data: z
+    .string()
+    .min(4)
+    .regex(/^[a-zA-Z0-9+/]+={0,2}$/)
+    .refine(data => data.length % 4 === 0),
+})
+export type ImagePart = z.infer<typeof ImagePartSchema>
 export const ContentPartSchema = z.discriminatedUnion('type', [
+  ImagePartSchema,
   z.strictObject({ type: z.literal('text'), text: TextSchema }),
   z.strictObject({ type: z.literal('source_ref'), sourceId: IdSchema }),
   z.strictObject({ type: z.literal('image_ref'), assetId: IdSchema, alt: z.string() }),
@@ -78,7 +90,7 @@ export const TurnSchema = z
         ? part.type === 'tool_result'
         : value.role === 'user'
           ? !['tool_call', 'tool_result'].includes(part.type)
-          : part.type !== 'tool_result',
+          : part.type !== 'tool_result' && part.type !== 'image',
     ),
   )
 export type Turn = z.infer<typeof TurnSchema>

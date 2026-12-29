@@ -14,7 +14,9 @@
 - Added a local draft editor for writing, previewing, exporting or reviewing an insertion without connecting a model.
 - Added keyboard navigation for live Word revisions, local revision timestamps, protection checks during tracking cleanup, and readback for Chinese punctuation and newly inserted emoji.
 - Improved Word readback for native headings, paragraph marks, lists, images and tables. Repeated reads tolerate regenerated session IDs while keeping document content and formatting in the checks.
-- Added profile switching with history consent, optional key storage and on-demand local Ollama discovery. Existing remembered keys stay saved. New profiles keep keys in memory by default.
+- New profiles remember API keys on this device by default. Clear the checkbox for session-only use. Added on-demand model discovery for OpenAI, OpenRouter, DeepSeek, compatible endpoints and local Ollama.
+- Added a persistent Ask and Agent switch, selection shortcuts, slash commands, direct history deletion, local PDF extraction, image input, streaming Markdown, separate thinking and per-block Word insertion.
+- Added an inline Agent timeline with Word navigation, native comments, find and replace, table operations and optional Track Changes. Added provider error details, cancellable retries, stable document prompts and incremental local writes.
 - Improved cancellation, stream timeouts, provider continuity and error recovery. Local saves batch updates and detect conflicting writers across panes.
 - Packaged the hosted and self-hosted manifests together. Local HTTP remains available on loopback. Added release checksums, startup size budgets, automated browser and accessibility checks, and container smoke checks.
 - Included a standalone Node.js launcher and bilingual instructions in the ZIP. The launcher verifies the packaged files and serves only the task pane on the local machine.

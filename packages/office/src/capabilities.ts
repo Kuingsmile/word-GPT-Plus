@@ -7,6 +7,21 @@ export function supportsPageNumbers(report: OfficeReport): boolean {
   return report.apiFacts.some(fact => fact.id === 'C32' && fact.available)
 }
 export const primitiveRegistry = [
+  { id: 'C33', label: 'Add comments', set: 'WordApi', minimum: '1.4', core: false, members: ['Range.insertComment()'] },
+  {
+    id: 'C34',
+    label: 'Table structure',
+    set: 'WordApi',
+    minimum: '1.3',
+    core: false,
+    members: [
+      'Range.insertTable()',
+      'Table.addRows()',
+      'Table.addColumns()',
+      'Table.deleteRows()',
+      'Table.deleteColumns()',
+    ],
+  },
   {
     id: 'C32',
     label: 'Physical page numbers',

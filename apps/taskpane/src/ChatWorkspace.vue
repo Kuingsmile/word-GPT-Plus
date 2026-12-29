@@ -122,7 +122,9 @@ const receiptHistory = computed(() => {
   const id = controller.runtime?.conversationId
   return controller.repository.data.operations.filter(r => r.conversationId === id).reverse()
 })
-const { transcript, column, followTail, updateFollow, jumpToLatest, followLatest } = useTranscript(() => visible)
+const { transcript, column, followTail, updateFollow, jumpToLatest, followLatest } = useTranscript(
+  () => visible && !showEmptyState.value,
+)
 
 const composer = ref<InstanceType<typeof MessageComposer>>()
 const workflow = computed(() => composer.value?.workflow ?? 'ask')
@@ -145,6 +147,7 @@ watch(
 const turns = computed(() => view.value?.conversation.turns.filter(turn => turn.role !== 'tool') ?? [])
 const turnActions = {
   branch: (id: string) => act(() => controller.branch(id)),
+  navigate: (id: string) => act(() => controller.edits.navigate(id)),
   insert: (edit: Extract<WordEdit, { kind: 'insert_content' }>) => act(() => controller.edits.insert(edit)),
   copy: copyResponse,
 }
@@ -155,21 +158,30 @@ function turnProps(turn: (typeof turns.value)[number]) {
     outcome,
     context: contexts.value.get(turn.id),
     toolResults: toolResults.value,
+    activity: activity.value,
+    navigable: controller.agent.canNavigate && !applying.value,
+    waitingForTools: view.value?.phase === 'waiting_tools' && turn === turns.value.at(-1),
     busy: running.value || applying.value,
     connected: !!controller.context.port,
     preference: controller.repository.settings.insertionMode,
     streaming: !!view.value?.activeRunId && turn === turns.value.at(-1),
   }
 }
+const activity = computed(() => new Map(controller.agent.view?.activity.map(item => [item.callId, item] as const)))
 const toolResults = computed<ReadonlyMap<string, { outcome: string; resultJson: string }>>(previous => {
-  if (previous && view.value?.activeRunId) return previous
+  if (previous && view.value?.activeRunId && view.value.phase === 'streaming') return previous
   const results = new Map<string, { outcome: string; resultJson: string }>()
   for (const turn of view.value?.conversation.turns ?? [])
     if (turn.role === 'tool')
       for (const part of turn.parts) if (part.type === 'tool_result') results.set(part.callId, part)
   return results
 })
-const showEmptyState = computed(() => !turns.value.length && workflow.value !== 'agent' && !view.value?.error)
+const showEmptyState = computed(() => !turns.value.length && !view.value?.error)
+watch(showEmptyState, async empty => {
+  if (!empty) return
+  await nextTick()
+  if (transcript.value) transcript.value.scrollTop = 0
+})
 const contexts = computed(
   () => new Map(view.value?.contexts.map(context => [context.assistantTurnId, context] as const)),
 )
@@ -179,10 +191,17 @@ const outcomes = computed(
 const awaitingFirstToken = computed(() => {
   if (!running.value) return false
   const last = turns.value.at(-1)
-  return !last || last.role !== 'assistant' || !last.parts.some(part => part.type === 'text' && part.text)
+  return (
+    !last ||
+    last.role !== 'assistant' ||
+    (!last.reasoning && !last.parts.some(part => part.type === 'tool_call' || (part.type === 'text' && part.text)))
+  )
 })
 const progressLabel = computed(() => {
-  if (view.value?.phase === 'preparing_context' && controller.context.attachment) return 'Reading Word document…'
+  if (view.value?.phase === 'preparing_context') {
+    if (controller.selectionOnly) return 'Reading Word selection…'
+    if (controller.context.attachment) return 'Reading Word document…'
+  }
   if (workflow.value === 'agent') return 'Working on your request…'
   return ''
 })

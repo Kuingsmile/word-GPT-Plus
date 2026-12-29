@@ -1,4 +1,11 @@
-import { type AgentCode, AgentFailure, type AgentPort, type AgentToolReply, toolResult } from './agent-contracts.ts'
+import {
+  type AgentCode,
+  AgentFailure,
+  type AgentPort,
+  type AgentToolReply,
+  type ToolData,
+  toolResult,
+} from './agent-contracts.ts'
 import type { ConversationRuntime } from './conversation-runtime.ts'
 import type { ContentPart } from './conversations.ts'
 import { ContextFailure, type ContextResolver } from './document-context.ts'
@@ -21,11 +28,24 @@ export interface AgentOptions {
 type ToolResult = Extract<ContentPart, { type: 'tool_result' }>
 export type AgentPhase = 'idle' | 'running' | 'completed' | 'cancelled' | 'failed'
 
+export interface ActivityTarget {
+  id: string
+  paragraph?: number
+  label?: string
+}
+export interface AgentActivity {
+  callId: string
+  tool: string
+  status: 'running' | 'completed' | 'failed' | 'denied' | 'cancelled'
+  targets: ActivityTarget[]
+}
+
 /** Run one model request at a time. Calls in a batch see the previous calls' Word changes. */
 export class AgentRun {
   private phase: AgentPhase = 'idle'
   private code: AgentCode | '' = ''
-  private activity: { tool: string; status: 'completed' | 'failed' | 'denied' }[] = []
+  private activity: AgentActivity[] = []
+  private targets = new Map<string, ActivityTarget>()
   private readonly cancellation: ReturnType<AgentOptions['cancellation']>
   private readonly registry: ToolRegistry
   private readonly runtime: ConversationRuntime
@@ -38,6 +58,35 @@ export class AgentRun {
   }
   get view() {
     return { phase: this.phase, code: this.code, activity: [...this.activity] }
+  }
+  // Navigation uses live references from this run only. Imported summaries and
+  // arbitrary target IDs supplied by the model never grant a navigation handle.
+  private activityTargets(tool: string, args: ToolData, result: ToolData) {
+    const targets = new Set<ActivityTarget>()
+    const remember = (block: ToolData) => {
+      if (typeof block.targetId !== 'string') return
+      const target = {
+        id: block.targetId,
+        ...(typeof block.label === 'string' ? { label: block.label } : {}),
+        ...(block.type === 'paragraph' && typeof block.ordinal === 'number' ? { paragraph: block.ordinal + 1 } : {}),
+      }
+      targets.add(target)
+      this.targets.set(target.id, target)
+    }
+    if (tool === 'read_document' && Array.isArray(result.blocks)) result.blocks.forEach(remember)
+    if (tool === 'inspect_table') remember(result)
+    if (tool === 'navigate_source' && typeof result.label === 'string') {
+      for (const target of this.targets.values()) if (target.label === result.label) targets.add(target)
+    }
+    const include = (id: unknown) => {
+      const target = typeof id === 'string' && this.targets.get(id)
+      if (target) targets.add(target)
+    }
+    include(args.targetId)
+    include(args.destinationId)
+    if (Array.isArray(args.targetIds)) args.targetIds.forEach(include)
+    if (Array.isArray(args.changes)) for (const change of args.changes) include(change.targetId)
+    return [...targets]
   }
   async start(text: string, resolveContext?: ContextResolver): Promise<void> {
     if (this.phase !== 'idle') throw new Error('run_active')
@@ -52,10 +101,15 @@ export class AgentRun {
         for (const call of this.runtime.completedCalls()) {
           if (signal.aborted) return
           let reply: AgentToolReply
+          const row: AgentActivity = { callId: call.historyId, tool: call.name, status: 'running', targets: [] }
+          const index = this.activity.push(row) - 1
+          this.options.changed?.()
+          let args: ToolData = {}
           try {
+            if (signal.aborted) return
             // The runtime has already checked the name against this run's advertised tools.
             const tool = this.registry.get(call.name)
-            const args = this.registry.parse(tool, call.argumentsJson)
+            args = this.registry.parse(tool, call.argumentsJson)
             reply = await tool.execute(args, { port: this.options.port, signal })
           } catch (error) {
             reply = failureResult(error)
@@ -63,7 +117,11 @@ export class AgentRun {
           if (signal.aborted) return
           const { outcome, result } = reply
           results.push({ type: 'tool_result', callId: call.callId, outcome, resultJson: JSON.stringify(result) })
-          this.activity.push({ tool: call.name, status: outcome === 'ok' ? 'completed' : outcome })
+          this.activity[index] = {
+            ...row,
+            status: outcome === 'ok' ? 'completed' : outcome,
+            targets: outcome === 'ok' ? this.activityTargets(call.name, args, result) : [],
+          }
           this.options.changed?.()
         }
         if (signal.aborted) return
@@ -87,6 +145,7 @@ export class AgentRun {
     if (this.phase !== 'running') return
     this.phase = 'cancelled'
     this.code = 'cancelled'
+    this.activity = this.activity.map(row => (row.status === 'running' ? { ...row, status: 'cancelled' } : row))
     this.cancellation.abort()
     this.runtime.stop()
     this.options.changed?.()

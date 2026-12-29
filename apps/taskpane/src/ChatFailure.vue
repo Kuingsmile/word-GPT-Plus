@@ -3,6 +3,10 @@
     <AppIcon :name="stopped ? 'info' : 'warning'" :size="16" />
     <div class="notice-body">
       <p :role="stopped ? 'status' : 'alert'" data-testid="chat-error" :data-code="error.code">{{ ui(message) }}</p>
+      <p v-if="error.status || error.message" class="provider-detail" data-testid="provider-error">
+        <strong v-if="error.status">HTTP {{ error.status }}</strong>
+        <span v-if="error.message">{{ error.message }}</span>
+      </p>
       <div class="button-row">
         <button v-if="showConnection" type="button" class="btn-sm" :disabled="busy" @click="emit('connection')">
           <AppIcon name="plug" :size="14" />{{ ui('Check connection') }}

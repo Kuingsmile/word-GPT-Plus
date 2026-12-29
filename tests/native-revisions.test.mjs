@@ -19,7 +19,7 @@ function host(t, mode = 'TrackMineOnly') {
       assert.fail('Inserting a reply should not require an OOXML readback')
     },
   }
-  const document = { getSelection: () => selection, changeTrackingMode: mode }
+  const document = { getSelection: () => selection, changeTrackingMode: mode, load() {} }
   const context = { document, async sync() {} }
   globalThis.Office = { context: { document: { mode: 'ReadWrite' } }, DocumentMode: { ReadOnly: 'ReadOnly' } }
   globalThis.Word = { run: async fn => fn(context) }
@@ -55,6 +55,56 @@ test('A read-only document identifies the permission error before writing', asyn
   assert.equal(pane.edits.receipt.code, 'permission_denied')
   assert.equal(pane.edits.receipt.outcome, 'failed')
   assert.deepEqual(writes, [])
+})
+
+for (const mode of ['Off', 'TrackMineOnly', 'TrackAll'])
+  test('Opt-in tracking sets TrackAll only for the write, then restores ' + mode, async t => {
+    const { document, port, context, writes } = host(t, mode)
+    const seen = []
+    context.sync = async () => seen.push(document.changeTrackingMode)
+    const options = { trackChanges: true, notice: assert.fail }
+    await port.apply(edit, { aborted: false }, options)
+    assert.equal(document.changeTrackingMode, mode)
+    assert.equal(writes.length, 1)
+    assert.deepEqual(
+      seen,
+      mode === 'TrackAll' ? ['TrackAll', 'TrackAll'] : [mode, 'TrackAll', 'TrackAll', 'TrackAll', mode],
+    )
+  })
+
+test('Tracking cleanup survives cancellation and a lost sync without replaying the write', async t => {
+  const { document, port, context, writes } = host(t, 'Off')
+  const controller = new AbortController()
+  let syncs = 0
+  context.sync = async () => {
+    if (++syncs === 3) {
+      controller.abort()
+      throw Object.assign(new Error('lost'), { code: 'GeneralException' })
+    }
+  }
+  await assert.rejects(port.apply(edit, controller.signal, { trackChanges: true, notice: assert.fail }), {
+    code: 'sync_failed',
+    dispatched: true,
+  })
+  assert.equal(document.changeTrackingMode, 'Off')
+  assert.equal(writes.length, 1)
+  assert.equal(syncs, 5)
+})
+
+test('Tracking fallback and cleanup warnings never cause an edit to be dispatched twice', async t => {
+  const { document, port, context, writes } = host(t, 'Off')
+  const warnings = []
+  const options = { trackChanges: true, notice: status => warnings.push(status) }
+  delete document.changeTrackingMode
+  await port.apply(edit, { aborted: false }, options)
+  document.changeTrackingMode = 'Off'
+  let syncs = 0
+  context.sync = async () => {
+    if (++syncs === 4) throw new Error('closed')
+  }
+  await port.apply(edit, { aborted: false }, options)
+  assert.deepEqual(warnings, ['unsupported', 'restore_failed'])
+  assert.equal(writes.length, 2)
 })
 
 test('A failed Word sync records the Office code and never automatically replays a dispatched write', async t => {

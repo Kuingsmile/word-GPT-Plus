@@ -1,7 +1,8 @@
 // Loaded only through the browser suite's intercepted Office.js request. Writes settle on sync.
-function installWordFixture(protectionType, platform) {
+function installWordFixture(protectionType, platform, trackingAvailable) {
   const test = (globalThis.wordTest = {
     reads: 0,
+    selectionReads: 0,
     writes: [],
     unexpected: [],
     tracked: 0,
@@ -10,6 +11,11 @@ function installWordFixture(protectionType, platform) {
     selection: null,
     writable: false,
     trackingMode: 'Off',
+    trackingModes: [],
+    writeModes: [],
+    insertedComments: [],
+    insertedTables: [],
+    tableChanges: [],
     comments: [],
     syncs: 0,
     xmlReads: 0,
@@ -24,7 +30,7 @@ function installWordFixture(protectionType, platform) {
     AsyncResultStatus: { Succeeded: 'succeeded' },
     EventType: { DocumentSelectionChanged: 'selectionChanged' },
     context: {
-      requirements: { isSetSupported: () => true },
+      requirements: { isSetSupported: (set, minimum) => trackingAvailable || set !== 'WordApi' || minimum !== '1.4' },
       document: {
         mode: 'readWrite',
         addHandlerAsync(event, listener, done) {
@@ -127,6 +133,12 @@ function installWordFixture(protectionType, platform) {
         test.notify()
       },
       getComments: () => collection(test.comments),
+      insertComment(text) {
+        queue(story, start, end, text, 'comment')
+      },
+      insertTable(rows, columns, position, values) {
+        queue(story, start, end, { rows, columns, position, values }, 'table')
+      },
       getOoxml() {
         test.xmlReads++
         return {
@@ -265,6 +277,7 @@ function installWordFixture(protectionType, platform) {
   const cells = [other, main].map((story, cellIndex) => object({ rowIndex: 0, cellIndex, body: story.body }))
   const table = object({
     styleBuiltIn: 'TableGrid',
+    addRows: (position, count) => queue(main, 0, 0, { position, count }, 'add-rows'),
     getCell: (row, col) => cells[col],
     getRange: () => body.getRange(),
   })
@@ -297,13 +310,19 @@ function installWordFixture(protectionType, platform) {
     protectionType,
     getSelection() {
       const [from, to] = test.selection ?? [0, main.text.length]
-      return range(main, from, to, body.paragraphs)
+      const selection = range(main, from, to, body.paragraphs)
+      selection.load = fields => {
+        if (String(fields).includes('text')) test.selectionReads++
+        return selection
+      }
+      return selection
     },
   })
   Object.defineProperty(document, 'changeTrackingMode', {
     get: () => test.trackingMode,
-    set() {
-      test.unexpected.push('changeTrackingMode')
+    set(mode) {
+      test.trackingModes.push(mode)
+      test.trackingMode = mode
     },
   })
   const context = object({
@@ -314,6 +333,19 @@ function installWordFixture(protectionType, platform) {
         throw Object.assign(new Error('Failed read'), { code: test.failRead })
       for (const change of pending.splice(0)) {
         const { story, start, end, text, xml, operation } = change
+        test.writeModes.push(test.trackingMode)
+        if (operation === 'comment') {
+          test.insertedComments.push({ start, end, text })
+          continue
+        }
+        if (operation === 'table') {
+          test.insertedTables.push({ start, end, ...text })
+          continue
+        }
+        if (operation === 'add-rows') {
+          test.tableChanges.push({ operation, ...text })
+          continue
+        }
         test.writes.push({ start, end, text, operation, story: story.name })
         if (xml) test.insertedXml = xml
         story.text = story.text.slice(0, start) + text + story.text.slice(end)
@@ -332,8 +364,8 @@ function installWordFixture(protectionType, platform) {
     { get: (target, key) => Reflect.get(target, key) ?? { prototype: object() } },
   )
 }
-export function wordFixture(protectionType = 'NoProtection', platform = 'PC') {
+export function wordFixture(protectionType = 'NoProtection', platform = 'PC', trackingAvailable = true) {
   return (
-    '(' + installWordFixture.toString() + ')(' + JSON.stringify(protectionType) + ',' + JSON.stringify(platform) + ')'
+    '(' + installWordFixture.toString() + ')(...' + JSON.stringify([protectionType, platform, trackingAvailable]) + ')'
   )
 }

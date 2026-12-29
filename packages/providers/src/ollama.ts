@@ -39,7 +39,10 @@ export async function* ollamaProtocol(r: ProtocolRequest): AsyncGenerator<Piece>
         text += chunk.message.content
         yield { type: 'text', text: chunk.message.content }
       }
-      if (chunk.message?.thinking) thinking += chunk.message.thinking
+      if (chunk.message?.thinking) {
+        thinking += chunk.message.thinking
+        yield { type: 'reasoning', text: chunk.message.thinking }
+      }
       for (const call of chunk.message?.tool_calls ?? []) {
         const key = String(callCount++)
         calls.push(jsonCopy(call))
@@ -55,8 +58,7 @@ export async function* ollamaProtocol(r: ProtocolRequest): AsyncGenerator<Piece>
         finished = true
         if (chunk.prompt_eval_count !== undefined && chunk.eval_count !== undefined)
           yield { type: 'usage', input: chunk.prompt_eval_count, output: chunk.eval_count }
-        if (chunk.done_reason && !['stop', 'length'].includes(chunk.done_reason))
-          throw new ProviderFailure('unsupported')
+        if (chunk.done_reason === 'content_filter') yield { type: 'refusal' }
         yield {
           type: 'finish',
           reason: chunk.done_reason === 'length' ? 'length' : calls.length ? 'tool_calls' : 'stop',

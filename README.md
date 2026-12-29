@@ -45,19 +45,19 @@ Word GPT Plus is an open-source Microsoft Word add-in. Connect a model, ask a qu
   - Custom model names, endpoints, temperature, context limits, and output token budgets per profile
 
 - **Ask and Agent**
-  - Send the whole document body and current selection by default. Turn off **Include current document** for a message without the automatic Word attachment.
+  - Send the whole document body and current selection by default. Turn off **Current document** to omit the automatic attachment.
   - Chat across models with searchable history, downloads and branches.
-  - Use all 12 Agent tools when connected to Word. Agent can read different parts of a document, inspect tables and comments, navigate, edit text and apply styles.
+  - Use 16 Agent tools in Word, including native comments, find and replace, table creation, cell updates, row and column changes, navigation and styles.
   - Stop an active request in the pane and undo edits in Word.
 
 - **Word editing**
-  - Insert plain text or convert Markdown headings, lists, emphasis, tables and links into Word formatting.
+  - Insert formatted Markdown by default, switch to plain text or insert just a code block or table.
   - Manage paragraphs, lists, indents and tables locally with **Organization and styles**.
   - Download a reply as DOCX or apply a DOCX template to another file and download the formatted copy.
 
 - **Writing tasks and references**
   - Use parameterized tasks, personal prompts and versioned team packs.
-  - Attach pasted text or local DOCX, TXT and Markdown files to either workflow. Added references start selected.
+  - Attach pasted text, DOCX, TXT, Markdown, PDF or images. Added references start selected.
 
 - **Modern Experience & Accessibility**:
   - Clean layout designed for narrow Word task panes with keyboard navigation
@@ -228,29 +228,34 @@ See [Platform-specific installation instructions](deployment/README.md#word-inst
 
 1. Open **Connection** in the task pane and pick a provider: **OpenAI Responses**, **Anthropic Claude**, **OpenRouter**, **DeepSeek**, **OpenAI-compatible**, **Azure OpenAI**, **Gemini**, **Groq**, or **Ollama**.
 2. Enter or confirm the model name (deployment name for Azure) and any required API key.
+   - For OpenAI, OpenRouter, DeepSeek or an OpenAI-compatible service, choose **Fetch models** to query the configured endpoint. You can also type the model name directly.
    - For local **Ollama**, click **List installed models** to fetch model names on demand. Make sure Ollama allows your add-in origin via `OLLAMA_ORIGINS` (see [HTTPS and local models](deployment/README.md#https-and-local-models)).
    - For any self-hosted or custom endpoint, allow the add-in's origin through CORS.
 3. Click **Test connection** to verify access, then click **Save and use model** to return to the conversation.
-   - New profiles enable tool calling. If your model only supports text, clear **This model supports tool calling** under **Model options**.
+   - New profiles enable tool calling and request up to 8,192 output tokens. Under **Model options**, adjust tool calling, image support and token limits to match your model.
 4. Switch models below the message box. The next model receives earlier messages in the chat, including imported history. Start a new chat for a separate conversation.
 
 ### 2. Ask about a document
 
 **Ask** streams the answer as the model writes it. The pane reads the current Word body and any selected text when you send a message. For example, select a paragraph and ask “How does this affect the deadline in the last section?”
 
-For plain chat, choose **Ask**, clear **Include current document** and deselect any references. You can still copy or insert the reply. A long document or chat can exceed a model's context window. Choose a larger model, start a new chat or attach less material.
+The pane remembers the last **Ask** or **Agent** choice. Selecting text in Word shows a character count and shortcuts for **Polish**, **Translate**, **Condense** and **Key points**. They send the current selection with the task, leave your draft intact and skip the automatic body and reference attachments. **Agent** can replace the selection directly.
+
+For plain chat, choose **Ask**, clear **Current document** and deselect any references. You can still copy or insert the reply. A long document or chat can exceed a model's context window. Choose a larger model, start a new chat or attach less material.
 
 ### 3. Let Agent work in Word
 
 Choose **Agent** and describe the change. For example, “Find the delivery schedule, change Monday to Tuesday and format the heading as Heading 2.” Agent can read the body, selection, sections, headers, footers, footnotes, endnotes, comments, properties and tables. It can also navigate to text and apply multiple changes in sequence.
 
-**Agent edits Word directly.** Its tools remain available when **Include current document** is off. Expand the tool records to see what happened. **Stop** ends the run. A change that has already reached Word may still finish. Check Word after a sync error before retrying and use Word's Undo to reverse changes. Word keeps your current Track Changes setting.
+**Agent edits Word directly.** Its tools remain available when **Current document** is off. Expand steps in the chat to see results. Use a paragraph link after completion to select the corresponding range in Word. **Stop** ends the run. A change that has already reached Word may still finish. Check Word after a sync error before retrying and use Word's Undo to reverse changes.
+
+Enable **Edit with Track Changes** for native revision review. On supported hosts the add-in temporarily enables tracking for Agent writes and restores the previous mode. If Word cannot enable tracking, a notice appears and edits use Word's current setting. The option starts off.
 
 To work locally, open **+ → Organization and styles**. You can read the outline, navigate to headings, apply styles or lists, move paragraphs and update a selected table cell without a model.
 
 ### 4. Writing Tasks & Recipes
 
-Click **+ → Writing tasks** to pick a reusable prompt template without losing your current message (unless you choose to replace it). Switching tasks in the picker preserves entered parameter values.
+Type `/` in an empty message or click **+ → Writing tasks** to search reusable prompts. Escape returns to the message. Switching tasks in the picker preserves entered parameter values.
 
 Built-in tasks include:
 
@@ -272,8 +277,9 @@ shares the chosen instructions with your model.
 
 ### 5. Insert or download a reply
 
-- Click **Insert into Word** to use your saved placement immediately. The default replaces selected text or inserts at the cursor.
-- Use the adjacent arrow to append, start a new line, insert before or after a paragraph, or place the reply at the start or end of the document. Select **Format as Markdown** before choosing a placement to convert supported formatting. Change the default under **Preferences → Insertion preference**.
+- **Insert (replace selection)** writes formatted text at the selection or cursor. The button reflects your saved placement. Use **Insert into Word** beside a code block or table to insert just that block.
+- Use the adjacent arrow for other placements or clear **Format as Markdown** to insert plain text. Change the default placement under **Preferences → Insertion preference**.
+- Expand **Thinking** to inspect reasoning when the provider shares it. Copy, insertion, DOCX and saved chats exclude this section.
 - Use **Copy response** for the original text or **Download DOCX** for a standalone file. Both work in a read-only document.
 
 ### 6. Apply a DOCX Template
@@ -288,9 +294,9 @@ The tool reads formatting stored in Word. It cannot interpret written instructio
 
 ### 7. References
 
-1. Open **+ → References**. Use **Add files** to select one or more unencrypted `.docx` or UTF-8 `.txt` and `.md` files. Alternatively, paste text, enter an optional title and choose **Add reference**.
-2. Each item starts selected. Use **View text** to inspect it, or deselect or remove an item to leave it out. DOCX extraction reads body text without layout, headers or embedded media.
-3. Send in **Ask** or **Agent**. The selected model receives the titles and full extracted text. Switching profiles keeps references selected. Switching chats or closing the pane clears them.
+1. Drop files on the composer or open **+ → References → Add files**. You can paste an image directly into the message box. To add text, paste it in **References**, give it an optional title and choose **Add reference**.
+2. The pane reads UTF-8 TXT and Markdown, DOCX body text and selectable text in unlocked PDFs locally. Scanned pages require OCR elsewhere. Use **View text** to check the result. PNG, JPEG, GIF and WebP require a model that accepts images.
+3. Each item starts selected. Both workflows send the titles and full extracted text of selected files plus selected images on each ordinary message. Deselect or remove items to leave them out. Switching profiles keeps the selection. Switching chats or closing the pane clears it.
 
 ### 8. Configuration Tips
 
@@ -303,7 +309,8 @@ The tool reads formatting stored in Word. It cannot interpret written instructio
 ## 🔒 Privacy & Security
 
 - **Local Storage**: Model profiles, preferences, recipes, and saved conversations are stored locally in IndexedDB (`WordGPTPlus` workspace) within the current browser or Word profile.
-- **Memory-Only API Keys by Default**: New API keys remain in memory for the current pane unless you explicitly enable **Remember API key on this device**. Because scripts on your add-in's origin can access remembered keys, only install manifests from hosts you trust.
+- New profiles enable **Remember API key on this device** by default. Clear it and save for session-only use. Scripts on the add-in's origin can access remembered keys, so install manifests only from hosts you trust.
+- In **Chat history**, use the trash button and confirm to delete a conversation and its edit history from this device. This action cannot be undone. Export a backup first if you want a copy.
 - **Direct Connection**: The task pane sends requests directly to your chosen model endpoint (or local Ollama server)—there is no intermediary application server handling your documents or keys.
 - **Backups & Upgrades**: Export and import workspace backups under **Preferences → Backups** (backups exclude saved API keys, unsent messages and reference files). Export a backup before upgrading if you may need to roll back. Data and keys from 2.x remain untouched in their original storage; set up models in **Connection** for a new 3.0 workspace.
 

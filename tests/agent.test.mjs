@@ -21,8 +21,12 @@ test('A connected Word host exposes every built-in action with portable input sc
   for (const definition of definitions) ToolDefinitionSchema.parse(definition)
   const schemas = new Map(definitions.map(d => [d.name, d.inputSchema]))
   assert.deepEqual([...schemas.keys()].sort(), [
+    'add_comment',
     'calculate',
+    'create_table',
+    'edit_table',
     'edit_text',
+    'find_replace',
     'get_datetime',
     'insert_content',
     'inspect_table',
@@ -66,6 +70,62 @@ test('Without Word, Agent runs utilities and stores readable results', async t =
   assert.equal(value.value, 13.5)
   assert.equal(clock.timeZone, 'UTC')
   assert.match(JSON.stringify(pane.runtime.archive()), /13.5/)
+})
+
+test('Native review and table tools validate complete batches and expose only live navigable targets', async t => {
+  const { pane, repo } = await workspace(t)
+  const port = word()
+  pane.setDocumentPort(port)
+  const model = transport(
+    batch(call('read_document')),
+    batch(
+      call('add_comment', { targetId: 'target_1', text: 'private review' }),
+      call('find_replace', {
+        targetId: 'target_1',
+        find: 'private term',
+        replace: 'private replacement',
+        matchWholeWord: true,
+      }),
+      call('create_table', {
+        rows: [
+          ['a', 'b'],
+          ['c', 'd'],
+        ],
+      }),
+      call('edit_table', { action: 'update_cells', table: 1, cells: [{ row: 1, column: 1, text: 'private cell' }] }),
+    ),
+    answer('Done'),
+  )
+  pane.setTransport(model)
+  await pane.send('Check', 'agent')
+  assert.deepEqual(
+    port.writes.map(w => w.kind),
+    ['add_comment', 'find_replace', 'create_table', 'edit_table'],
+  )
+  const { activity } = pane.agent.view
+  assert.deepEqual(activity[0].targets, [{ id: 'target_1', paragraph: 1, label: 'S1' }])
+  assert.deepEqual(activity[1].targets, activity[0].targets)
+  assert.equal(activity[1].callId, pane.chatView.conversation.turns[3].parts[0].callId)
+  assert.doesNotMatch(repo.exportData(), /private (review|replacement|term|cell)/)
+  for (const [name, args] of [
+    ['add_comment', { text: ' ' }],
+    ['find_replace', { find: '', replace: 'a' }],
+    ['find_replace', { find: 'b', replace: 'a', scope: 'document', targetId: 'target_1' }],
+    ['create_table', { rows: [['one'], ['two', 'three']] }],
+    ['edit_table', { action: 'remove_rows' }],
+    ['edit_table', { action: 'add_columns', count: -1 }],
+    [
+      'edit_table',
+      {
+        action: 'update_cells',
+        cells: [
+          { row: 1, column: 2, text: 'first' },
+          { row: 1, column: 2, text: 'duplicate' },
+        ],
+      },
+    ],
+  ])
+    assert.throws(() => agentTools.parse(agentTools.get(name), JSON.stringify(args)), { code: 'agent_invalid_call' })
 })
 
 test('Agent reads across Word stories with automatic attachment disabled, then navigates to a previous read', async t => {

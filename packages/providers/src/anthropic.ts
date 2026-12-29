@@ -84,13 +84,15 @@ export async function* anthropicProtocol(r: ProtocolRequest): AsyncGenerator<Pie
             record(block.input)
             hasInputDelta = false
             yield { type: 'call', key: String(index), id: block.id, name: block.name }
-          } else if (block.type !== 'thinking' && block.type !== 'redacted_thinking')
-            throw new ProviderFailure('unsupported')
+          } else if (block.type === 'thinking') {
+            if (block.thinking) yield { type: 'reasoning', text: block.thinking }
+          } else if (block.type !== 'redacted_thinking') throw new ProviderFailure('unsupported')
           break
         case 'content_block_delta': {
           const delta = event.delta
           if (!block || deltaBlockTypes[delta.type] !== block.type) throw new ProviderFailure('protocol')
           if (delta.type === 'text_delta') yield { type: 'text', text: delta.text }
+          if (delta.type === 'thinking_delta') yield { type: 'reasoning', text: delta.thinking }
           if (delta.type === 'input_json_delta' && delta.partial_json) {
             hasInputDelta = true
             yield { type: 'call', key: String(index), args: delta.partial_json }
@@ -130,9 +132,15 @@ export async function* anthropicProtocol(r: ProtocolRequest): AsyncGenerator<Pie
     yield { type: 'wire', items: [{ role: 'assistant', content: message.content }] }
   } catch (error) {
     if (error instanceof Claude.APIError) {
-      if (error.type === 'rate_limit_error') throw new ProviderFailure('rate_limited')
-      if (error.type === 'billing_error') throw new ProviderFailure('quota')
-      if (error.type === 'overloaded_error' || error.type === 'api_error') throw new ProviderFailure('network')
+      const code =
+        error.type === 'rate_limit_error'
+          ? 'rate_limited'
+          : error.type === 'billing_error'
+            ? 'quota'
+            : error.type === 'overloaded_error' || error.type === 'api_error'
+              ? 'network'
+              : 'protocol'
+      throw new ProviderFailure(code, error.status, error.error?.error.message)
     }
     throw error
   }

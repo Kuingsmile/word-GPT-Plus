@@ -14,11 +14,11 @@
       v-if="preference !== 'none'"
       type="button"
       class="insert-reply btn-sm"
-      :title="ui(positions[preference])"
+      :title="ui(positions[preference]) + ' · ' + ui(markdown ? 'Format as Markdown' : 'Plain text')"
       :disabled="busy"
       @click="insert(preference)"
     >
-      <AppIcon name="insertPrompt" :size="14" /> {{ ui('Insert into Word') }}
+      <AppIcon name="insertPrompt" :size="14" /> {{ ui(insertLabels[preference]) }}
     </button>
     <button
       type="button"
@@ -31,7 +31,10 @@
       <AppIcon name="chevronDown" :size="15" />
     </button>
     <div v-if="open" class="insertion-options" role="group" :aria-label="ui('Insertion options')">
-      <label><input v-model="markdown" type="checkbox" /> {{ ui('Format as Markdown') }}</label>
+      <label
+        ><input v-model="markdown" type="checkbox" /> {{ ui('Format as Markdown') }}
+        <span v-if="!markdown" class="fine"> · {{ ui('Plain text') }}</span>
+      </label>
       <div class="button-row">
         <button
           v-for="(label, mode) in positions"
@@ -56,7 +59,7 @@ import { ref } from 'vue'
 
 import AppIcon from './AppIcon.vue'
 import { downloadBlob } from './downloads.ts'
-import { positions } from './locales/word.ts'
+import { insertLabels, positions } from './locales/word.ts'
 import { useUiLanguage } from './ui-language.ts'
 
 const { ui } = useUiLanguage()
@@ -68,7 +71,7 @@ const { text } = defineProps<{
 }>()
 const emit = defineEmits<{ insert: [edit: Extract<WordEdit, { kind: 'insert_content' }>] }>()
 const open = ref(false)
-const markdown = ref(false)
+const markdown = ref(true)
 const exporting = ref(false)
 const error = ref(false)
 function insert(mode: InsertionMode) {

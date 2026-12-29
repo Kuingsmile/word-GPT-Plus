@@ -22,14 +22,15 @@ async function countCredentials(page) {
   })
 }
 
-test('API keys default to memory, persist only by choice and stay out of backups', async t => {
+test('New profiles remember keys by default, allow opting out and exclude credentials from backups', async t => {
   const page = await openPane(t)
   const secret = 'test-only-key-never-issued'
   await button(page, 'Connect model').click()
   await label(page, 'Model name').fill('test-chat')
   await label(page, 'Provider API key').fill(secret)
   const remember = label(page, 'Remember API key on this device')
-  assert.equal(await remember.isChecked(), false)
+  assert.equal(await remember.isChecked(), true)
+  await remember.uncheck()
   await button(page, 'Save and use model').click()
   await label(page, 'Switch model').waitFor()
   assert.equal(await countCredentials(page), 0)

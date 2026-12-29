@@ -5,7 +5,15 @@ import type {
 import type OpenAI from 'openai'
 
 import { model, openAIClient } from './openai-client.ts'
-import { type Piece, type ProtocolRequest, ProviderFailure, record, sdkKey, toolFunctions } from './shared.ts'
+import {
+  type Piece,
+  type ProtocolRequest,
+  ProviderFailure,
+  record,
+  sdkKey,
+  streamFailure,
+  toolFunctions,
+} from './shared.ts'
 
 function chatBody(r: ProtocolRequest) {
   const p = r.invocation.parameters
@@ -57,21 +65,40 @@ export async function* chatProtocol(r: ProtocolRequest): AsyncGenerator<Piece> {
   const calls = new Map<number, { id: string; name: string; arguments: string }>()
   for await (const chunk of stream) {
     const raw = record(chunk)
-    if (raw.error) throw new ProviderFailure('protocol')
+    if (raw.error) {
+      const error = record(raw.error)
+      throw new ProviderFailure(streamFailure(error.code), undefined, error.message)
+    }
     const usage = raw.usage ?? (raw.x_groq ? record(raw.x_groq).usage : undefined)
     if (usage) {
       const u = record(usage)
-      if (typeof u.prompt_tokens !== 'number' || typeof u.completion_tokens !== 'number')
-        throw new ProviderFailure('protocol')
-      yield { type: 'usage', input: u.prompt_tokens, output: u.completion_tokens }
+      if (
+        typeof u.prompt_tokens === 'number' &&
+        typeof u.completion_tokens === 'number' &&
+        Number.isSafeInteger(u.prompt_tokens) &&
+        Number.isSafeInteger(u.completion_tokens) &&
+        u.prompt_tokens >= 0 &&
+        u.completion_tokens >= 0
+      )
+        yield { type: 'usage', input: u.prompt_tokens, output: u.completion_tokens }
     }
+    if (!chunk.choices?.length) continue
     if (chunk.choices.length > 1) throw new ProviderFailure('unsupported')
     const choice = chunk.choices[0]
     if (!choice) continue
-    if (choice.index !== 0) throw new ProviderFailure('protocol')
-    const delta = choice.delta
-    if (finished && (delta.content || delta.tool_calls?.length || choice.finish_reason))
-      throw new ProviderFailure('protocol')
+    if (choice.index !== undefined && choice.index !== 0) throw new ProviderFailure('protocol')
+    const delta = choice.delta ?? (choice as { message?: typeof choice.delta }).message ?? {}
+    if (finished) {
+      if (delta.content || delta.tool_calls?.length || record(delta).refusal) throw new ProviderFailure('protocol')
+      continue
+    }
+    const extra = record(delta)
+    if (extra.refusal) yield { type: 'refusal' }
+    const thinking = extra.reasoning_content ?? extra.reasoning
+    if (typeof thinking === 'string' && thinking) {
+      reasoning += thinking
+      yield { type: 'reasoning', text: thinking }
+    }
     const content: unknown = delta.content
     if (typeof content === 'string') {
       if (content) {
@@ -87,21 +114,19 @@ export async function* chatProtocol(r: ProtocolRequest): AsyncGenerator<Piece> {
         yield { type: 'text', text: p.text }
       }
     }
-    const extra = record(delta)
-    if (extra.refusal) yield { type: 'refusal' }
-    if (typeof extra.reasoning_content === 'string') reasoning += extra.reasoning_content
-    for (const call of delta.tool_calls ?? []) {
+    for (const [position, call] of (delta.tool_calls ?? []).entries()) {
       if (call.type && call.type !== 'function') throw new ProviderFailure('unsupported')
-      if (!Number.isSafeInteger(call.index) || call.index < 0) throw new ProviderFailure('protocol')
-      const previous = calls.get(call.index) ?? { id: '', name: '', arguments: '' }
+      const index = call.index ?? position
+      if (!Number.isSafeInteger(index) || index < 0) throw new ProviderFailure('protocol')
+      const previous = calls.get(index) ?? { id: '', name: '', arguments: '' }
       if (previous.id && call.id && previous.id !== call.id) throw new ProviderFailure('protocol')
       previous.id ||= call.id ?? ''
       previous.name += call.function?.name ?? ''
       previous.arguments += call.function?.arguments ?? ''
-      calls.set(call.index, previous)
+      calls.set(index, previous)
       yield {
         type: 'call',
-        key: String(call.index),
+        key: String(index),
         ...(call.id ? { id: call.id, nativeId: call.id } : {}),
         name: call.function?.name ?? '',
         args: call.function?.arguments ?? '',
@@ -109,15 +134,16 @@ export async function* chatProtocol(r: ProtocolRequest): AsyncGenerator<Piece> {
     }
     if (choice.finish_reason) {
       finished = true
-      if (choice.finish_reason === 'content_filter') yield { type: 'refusal' }
-      else if (!['stop', 'tool_calls', 'length'].includes(choice.finish_reason))
-        throw new ProviderFailure('unsupported')
+      const reason = String(choice.finish_reason).toLowerCase()
+      if (['content_filter', 'safety', 'refusal', 'blocked'].includes(reason)) yield { type: 'refusal' }
+      if (['error', 'failed', 'cancelled', 'abort'].includes(reason)) throw new ProviderFailure('protocol')
       yield {
         type: 'finish',
-        reason:
-          choice.finish_reason === 'content_filter'
-            ? 'stop'
-            : (choice.finish_reason as 'stop' | 'tool_calls' | 'length'),
+        reason: ['length', 'max_tokens', 'max_output_tokens', 'limit'].includes(reason)
+          ? 'length'
+          : calls.size || reason === 'tool_calls'
+            ? 'tool_calls'
+            : 'stop',
       }
     }
   }

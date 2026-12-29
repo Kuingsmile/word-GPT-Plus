@@ -97,7 +97,7 @@ test('More than four files including one over a MiB are sent whole with Agent an
   )
   await screenshot(page, 'references-280')
   await button(page, 'Close').click()
-  await label(page, 'Workflow').selectOption('agent')
+  await button(page, 'Agent').click()
   await send(page, 'Use all six')
   const message = requests[0].messages.at(-1).content
   assert.ok(message.includes(text))
@@ -106,7 +106,7 @@ test('More than four files including one over a MiB are sent whole with Agent an
   await label(page, 'Include reference · notes-0.txt').uncheck()
   await button(page, 'Remove reference · notes-5.txt').click()
   await button(page, 'Close').click()
-  await label(page, 'Workflow').selectOption('ask')
+  await button(page, 'Ask').click()
   await send(page, 'Use the other four')
   assert.doesNotMatch(JSON.stringify(requests[1]), /END OF LARGE FILE|unique reference 5/)
   assert.match(requests[1].messages.at(-1).content, /unique reference 4/)
@@ -144,7 +144,7 @@ test('Pasted references and live Word ranges have distinct labels across a multi
   await label(page, 'Paste text').fill('Delivery by Tuesday')
   await button(page, 'Add reference').click()
   await button(page, 'Close').click()
-  await label(page, 'Workflow').selectOption('agent')
+  await button(page, 'Agent').click()
   const requests = await mockChat(page, [
     { tools: [{ name: 'read_document', args: {}, id: 'call' }] },
     { tools: [{ name: 'navigate_source', args: { label: 'S2', position: 'start' }, id: 'call' }] },

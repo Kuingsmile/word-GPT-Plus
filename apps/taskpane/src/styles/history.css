@@ -63,6 +63,11 @@
   background: var(--soft);
 }
 
+.delete-chat:is(:hover, :focus-visible) {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
 .rename-chat {
   width: 100%;
   padding: 6px;

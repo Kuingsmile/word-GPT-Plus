@@ -4,18 +4,34 @@
       turn.role === 'user' ? ui('You') : turn.role === 'assistant' ? ui('Assistant') : ui('Tool record')
     }}</span>
     <div :class="turn.role === 'user' ? 'bubble' : 'assistant-body'">
+      <details v-if="turn.reasoning" class="thinking disclosure" data-testid="thinking">
+        <summary>{{ ui('Thinking') }}</summary>
+        <p class="message-plain" tabindex="0">{{ turn.reasoning }}</p>
+      </details>
       <template v-for="(part, index) in turn.parts" :key="index">
         <template v-if="part.type === 'text'">
           <MarkdownMessage
-            v-if="turn.role === 'assistant' && part.text && !streaming"
+            v-if="turn.role === 'assistant' && part.text"
             :text="part.text"
             :citations="citations"
+            :class="{ streaming }"
+            :placement="connected && complete ? preference : undefined"
+            :busy="busy"
+            @insert="emit('insert', $event)"
             @copy="emit('copy', $event)"
             @cite="showSource"
           />
           <p v-else-if="part.text" class="message-plain" :class="{ streaming }">{{ part.text }}</p>
         </template>
-        <ToolRecord v-else-if="part.type === 'tool_call'" :call="part" :result="toolResults.get(part.callId)" />
+        <ToolRecord
+          v-else-if="part.type === 'tool_call'"
+          :call="part"
+          :result="toolResults.get(part.callId)"
+          :activity="activity.get(part.callId)"
+          :navigable="navigable"
+          :pending="waitingForTools"
+          @navigate="emit('navigate', $event)"
+        />
       </template>
     </div>
     <aside v-if="context && context.sources.length" ref="sources" class="sources" :aria-label="ui('Document sources')">
@@ -82,7 +98,14 @@
 </template>
 
 <script setup lang="ts">
-import type { ConversationOutcome, ConversationRuntime, Settings, Turn, WordEdit } from '@word-gpt-plus/core'
+import type {
+  AgentActivity,
+  ConversationOutcome,
+  ConversationRuntime,
+  Settings,
+  Turn,
+  WordEdit,
+} from '@word-gpt-plus/core'
 import { computed, type DeepReadonly, defineAsyncComponent, defineComponent, h, nextTick, ref } from 'vue'
 
 import AppIcon from './AppIcon.vue'
@@ -100,15 +123,18 @@ const MarkdownMessage = defineAsyncComponent(async () => {
       name: 'PlainMessage',
       inheritAttrs: false,
       props: { text: { type: String, required: true }, citations: { type: Array, required: true } },
-      emits: ['copy', 'cite'],
+      emits: ['copy', 'cite', 'insert'],
       setup: props => () => h('p', { class: 'message-plain' }, props.text),
     })
   }
 })
 const { ui, valueText } = useUiLanguage()
 const { turn, context, outcome } = defineProps<{
-  turn: DeepReadonly<Turn>
+  turn: DeepReadonly<Turn> & { reasoning?: string }
   toolResults: ReadonlyMap<string, { outcome: string; resultJson: string }>
+  activity: ReadonlyMap<string, AgentActivity>
+  navigable: boolean
+  waitingForTools: boolean
   outcome: ConversationOutcome | undefined
   context: DeepReadonly<ConversationRuntime['view']['contexts'][number]> | undefined
   busy: boolean
@@ -119,6 +145,7 @@ const { turn, context, outcome } = defineProps<{
 const emit = defineEmits<{
   copy: [text: string]
   branch: [id: string]
+  navigate: [id: string]
   insert: [edit: Extract<WordEdit, { kind: 'insert_content' }>]
 }>()
 const sources = ref<HTMLElement>()

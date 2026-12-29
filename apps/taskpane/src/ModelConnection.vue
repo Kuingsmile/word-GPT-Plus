@@ -1,7 +1,7 @@
 <template>
   <section class="view-inner" aria-labelledby="model-title">
     <header class="view-header">
-      <h2 id="model-title" tabindex="-1">{{ ui('Model connection') }}</h2>
+      <h2 id="model-title" ref="heading" tabindex="-1">{{ ui('Model connection') }}</h2>
     </header>
     <p v-if="session.activeLabel" class="active-model">
       <AppIcon name="check" :size="16" />{{ ui('Active model') }} · {{ session.activeLabel }}
@@ -64,10 +64,11 @@
           />
         </label>
         <LocalModelList
-          v-if="draft.adapter === 'ollama' && draft.connection.auth === 'none'"
+          v-if="discover || (draft.adapter === 'ollama' && draft.connection.auth === 'none')"
           :key="draft.id"
           v-model="draft.model"
           :endpoint="draft.endpoint"
+          :discover="discover"
         />
         <label v-if="draft.adapter === 'azure'">
           {{ ui('Azure API format') }}
@@ -152,6 +153,10 @@
             <input v-model="draft.connection.tools" type="checkbox" />
             {{ ui('This model supports tool calling') }}
           </label>
+          <label>
+            <input v-model="draft.connection.vision" type="checkbox" />
+            {{ ui('This model supports images (vision)') }}
+          </label>
         </details>
         <p class="fine">{{ ui('Model requests may incur provider charges.') }}</p>
         <div class="button-row">
@@ -171,7 +176,7 @@
     </div>
     <p v-if="status" class="fine" role="status">{{ ui(status) }}</p>
     <p v-if="(error || session.error) && !removing" class="notice notice-danger" role="alert">
-      {{ ui(error || session.error) }}
+      {{ ui(error || session.error) }} {{ detail }}
     </p>
     <ConfirmDialog
       :open="removing"
@@ -182,13 +187,14 @@
       :error="removing ? ui(error) : undefined"
       @confirm="remove"
       @cancel="removing = false"
+      @focus-fallback="heading?.focus()"
     />
   </section>
 </template>
 
 <script setup lang="ts">
 import type { EndpointProfile, ProviderInvocation } from '@word-gpt-plus/core'
-import { ProviderFailure } from '@word-gpt-plus/providers/browser'
+import { listModels, ProviderFailure } from '@word-gpt-plus/providers/browser'
 import { computed, onUnmounted, ref, shallowRef, toRaw, watch } from 'vue'
 
 import AppIcon from './AppIcon.vue'
@@ -219,6 +225,8 @@ const busy = ref(false)
 const testing = shallowRef<AbortController>()
 const status = ref('')
 const error = ref('')
+const detail = ref('')
+const heading = ref<HTMLElement>()
 const removing = ref(false)
 const selectedProfile = computed(() => profiles.value.find(profile => profile.id === draft.value.id))
 const storedScope = ref('')
@@ -249,18 +257,46 @@ watch(
   { immediate: true },
 )
 const customEndpoint = computed(() => ['compatible_chat', 'azure', 'ollama'].includes(draft.value.adapter))
+watch(
+  () => draft.value.endpoint,
+  () => {
+    secret.value = ''
+  },
+  { flush: 'sync' },
+)
+// Never put a credential in component props. Invalidate the list and pending lookup
+// on destination or auth changes, even when editing an existing profile in place.
+const discover = computed(() => {
+  const profile = draft.value
+  if (!['openai_responses', 'compatible_chat'].includes(profile.adapter)) return
+  const endpoint = profile.endpoint
+  const auth = profile.connection.auth
+  const entered = secret.value.trim()
+  return async (signal: AbortSignal) => {
+    const validated = modelEndpoint({
+      ...profile,
+      endpoint,
+      connection: { ...profile.connection, auth },
+      model: 'discovery',
+    })
+    const credential = await credentialFor(validated, entered)
+    return listModels(validated, credential?.key ?? '', signal)
+  }
+})
 let disposed = false
 watch(ready, value => {
   if (value && !busy.value) loadDraft(repository.settings.selectedProfileId ?? '')
 })
 
 function loadDraft(id: string): void {
+  detail.value = ''
   draft.value = editModelProfile(profiles.value.find(profile => profile.id === id))
   secret.value = ''
   status.value = ''
   error.value = ''
 }
 function changeProvider(event: Event): void {
+  detail.value = ''
   const preset = (event.target as HTMLSelectElement).value as ProviderPreset
   draft.value = { ...editModelProfile(undefined, preset), id: draft.value.id }
   secret.value = ''
@@ -285,6 +321,7 @@ function showError(cause: unknown): void {
 async function work(action: () => Promise<void>): Promise<void> {
   if (busy.value || !ready.value) return
   busy.value = true
+  detail.value = ''
   status.value = ''
   error.value = ''
   try {
@@ -370,11 +407,13 @@ function test(): Promise<void> {
         }
         for await (const event of connection.transport.stream(input, controller.signal, 'none')) {
           if (event.type === 'completed') status.value = 'The model returned a response.'
-          if (event.type === 'failed')
+          if (event.type === 'failed') {
+            detail.value = [event.status && 'HTTP ' + event.status, event.message].filter(Boolean).join(' · ')
             error.value =
               event.errorCode === 'network_unknown'
                 ? 'Check the endpoint URL, browser origin permissions and TLS.'
                 : valueText(event.errorCode)
+          }
           if (event.type === 'cancelled') status.value = 'Connection test cancelled.'
           if (event.type === 'refused') error.value = 'The model refused the test request.'
         }

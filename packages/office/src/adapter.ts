@@ -2,6 +2,7 @@ import type { RequirementProbe } from './capabilities.ts'
 import { createOfficeReport, supportsPageNumbers } from './capabilities.ts'
 import { OfficeFailure, safeOfficeFailure } from './errors.ts'
 import { lazyDocument } from './lazy-document.ts'
+import { watchSelection } from './selection.ts'
 import type { HostPlatform, OfficeAdapter, OfficeReport } from './types.ts'
 
 /** This narrow driver has no document-content or write command. Proxies remain inside Word.run. */
@@ -52,14 +53,19 @@ export class ProductionOfficeAdapter implements OfficeAdapter {
         if (this.disposed || signal?.aborted) throw new OfficeFailure('cancelled')
         this.documentContext?.dispose()
         const pagesAvailable = supportsPageNumbers(report)
-        this.documentContext = lazyDocument(async () => {
-          const { ProductionStructuralWordPort } = await import('./document-context.ts')
-          return new ProductionStructuralWordPort(
-            (work, signal) => this.execute(work, signal),
-            work => this.execute(work, undefined, true),
-            pagesAvailable,
-          )
-        })
+        this.documentContext = lazyDocument(
+          async () => {
+            const { ProductionStructuralWordPort } = await import('./document-context.ts')
+            return new ProductionStructuralWordPort(
+              (work, signal) => this.execute(work, signal),
+              work => this.execute(work, undefined, true),
+              pagesAvailable,
+              report.nativeCapabilities.trackingMode,
+              report.apiFacts.some(f => f.id === 'C33' && f.available),
+            )
+          },
+          listener => watchSelection(work => this.execute(work), listener),
+        )
         return report
       } catch (error) {
         throw safeOfficeFailure(error)

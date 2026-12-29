@@ -1,10 +1,59 @@
 import { z } from 'zod'
 
 import { TableFormatSchema } from '../organization-contracts.ts'
-import { EditTextSchema, InsertContentSchema, StyleNameSchema } from '../planning-contracts.ts'
+import {
+  AddCommentSchema,
+  CreateTableSchema,
+  EditTableSchema,
+  EditTextSchema,
+  FindReplaceSchema,
+  InsertContentSchema,
+  StyleNameSchema,
+} from '../planning-contracts.ts'
 import { RichTextSchema } from '../rich-content.ts'
 import { defineTool } from '../tool-registry.ts'
 import { IdSchema, unique } from '../validation.ts'
+
+export const addComment = defineTool({
+  name: 'add_comment',
+  kind: 'write',
+  description:
+    'Add a native Word comment with text on the current selection or a targetId from read_document without changing the text.',
+  inputSchema: AddCommentSchema,
+  execute(input, { port, signal }) {
+    return port.apply({ kind: 'add_comment', ...input }, signal)
+  },
+})
+export const findReplace = defineTool({
+  name: 'find_replace',
+  kind: 'write',
+  description:
+    'Replace all literal occurrences of find with replace in the main document by default. Limit with scope selection or a single targetId, never both. Empty replace deletes matches. matchCase and matchWholeWord default to false.',
+  inputSchema: FindReplaceSchema,
+  execute(input, { port, signal }) {
+    return port.apply({ kind: 'find_replace', ...input }, signal)
+  },
+})
+export const createTable = defineTool({
+  name: 'create_table',
+  kind: 'write',
+  description:
+    'Insert a native Word table from a rectangular array of rows, each an array of cell strings. Place before or after (default) the selection or a targetId.',
+  inputSchema: CreateTableSchema,
+  execute(input, { port, signal }) {
+    return port.apply({ kind: 'create_table', ...input }, signal)
+  },
+})
+export const editTable = defineTool({
+  name: 'edit_table',
+  kind: 'write',
+  description:
+    'Edit the selected table or a numbered body table. All indices start at 1. Add rows/columns at position start or end (default), or remove from index. count defaults to 1. For update_cells supply cells with row, column, text and optional original to verify before writing.',
+  inputSchema: EditTableSchema,
+  execute(input, { port, signal }) {
+    return port.apply({ kind: 'edit_table', ...input }, signal)
+  },
+})
 
 export const editText = defineTool({
   name: 'edit_text',

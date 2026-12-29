@@ -30,6 +30,18 @@ export class RequestDeadline {
     this.caller?.removeEventListener('abort', this.abort)
     this.abort()
   }
+  async backoff(ms: number): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await this.wait(
+        new Promise<void>(resolve => {
+          timer = setTimeout(resolve, ms)
+        }),
+      )
+    } finally {
+      clearTimeout(timer)
+    }
+  }
   wait<T>(promise: Promise<T>): Promise<T> {
     const { signal } = this.controller
     return new Promise<T>((resolve, reject) => {

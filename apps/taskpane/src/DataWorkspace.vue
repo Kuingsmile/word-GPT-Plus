@@ -111,10 +111,10 @@
           <button
             type="button"
             class="btn-sm btn-danger"
-            :disabled="!backup"
+            :disabled="!controller.canDelete(c.id)"
             @click="requestDeleteHistory(c.id, c.conversation.title)"
           >
-            <AppIcon name="trash" :size="14" />{{ ui('Delete selected history after backup') }}
+            <AppIcon name="trash" :size="14" />{{ ui('Delete conversation') }}
           </button>
         </div>
       </template>
@@ -157,16 +157,14 @@
       :open="!!deletion"
       :title="ui('Delete conversation?')"
       :description="
-        ui(
-          'Delete {0} from this browser? Keep the exported backup if you need to restore its text. This does not delete provider-side records.',
-          deletion?.title ?? '',
-        )
+        ui('Delete “{0}” and its edit history from this device? This cannot be undone.', deletion?.title ?? '')
       "
       :confirm="ui('Delete conversation')"
       :busy="busy"
       :error="statusText(deleteError)"
       @cancel="deletion = null"
       @confirm="deleteHistory"
+      @focus-fallback="historyHeading?.focus()"
     />
     <p role="status" aria-live="polite" :class="message ? 'settings-toast' : 'sr-only'">{{ statusText(message) }}</p>
   </section>
@@ -221,7 +219,6 @@ const storageMessages = {
 const busy = ref(false)
 const message = ref('')
 const historyId = ref('')
-const backup = ref(false)
 const deletion = ref<{ id: string; title: string } | null>(null)
 const deleteError = ref('')
 function requestDeleteHistory(id: string, title: string): void {
@@ -233,11 +230,11 @@ async function deleteHistory(): Promise<void> {
   busy.value = true
   deleteError.value = ''
   try {
-    await repository.deleteConversation(deletion.value.id)
+    await controller.deleteConversation(deletion.value.id)
     deletion.value = null
     message.value = 'Conversation deleted from this workspace.'
   } catch {
-    deleteError.value = 'Failed to delete. Check storage status and export a fresh backup before trying again.'
+    deleteError.value = 'Could not delete this chat. Check local storage.'
   } finally {
     refresh()
     busy.value = false
@@ -263,7 +260,6 @@ function refresh(): void {
   }
   mode.value = repository.mode
   failure.value = repository.failure
-  backup.value = repository.hasCurrentBackup
   if (!data.value.conversations.some(c => c.id === historyId.value))
     historyId.value = repository.activeConversationId ?? ''
 }
@@ -301,7 +297,6 @@ async function exportData(): Promise<void> {
     message.value = 'Could not create the backup. Your saved data is unchanged.'
     return
   }
-  repository.acknowledgeExport()
   refresh()
   message.value =
     'Backup download requested. Verify the file before deleting anything. Backups exclude saved API keys but may include private text.'

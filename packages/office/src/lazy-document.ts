@@ -3,7 +3,11 @@ import { type Cancellation, ContextFailure, type EditExecutionPort, type Structu
 type DocumentPort = StructuralWordPort & EditExecutionPort
 
 /** A first insert or metadata request can open the adapter without a prior document read. */
-export function lazyDocument(create: () => Promise<DocumentPort>): DocumentPort {
+export function lazyDocument(
+  create: () => Promise<DocumentPort>,
+  watch?: StructuralWordPort['watchSelection'],
+): DocumentPort {
+  const subscriptions = new Set<() => void>()
   let active: DocumentPort | undefined
   let opening: Promise<DocumentPort> | undefined
   let disposed = false
@@ -28,6 +32,19 @@ export function lazyDocument(create: () => Promise<DocumentPort>): DocumentPort 
   }
   return {
     adapterKind: 'production',
+    watchSelection(listener) {
+      if (disposed || !watch) return () => {}
+      const stop = watch(listener)
+      subscriptions.add(stop)
+      return () => {
+        if (subscriptions.delete(stop)) stop()
+      }
+    },
+    async readSelection(signal) {
+      const port = await acquire(signal)
+      if (!port.readSelection) throw new ContextFailure('context_unavailable')
+      return port.readSelection(signal)
+    },
     async readContext(signal) {
       return (await acquire(signal)).readContext(signal)
     },
@@ -46,14 +63,16 @@ export function lazyDocument(create: () => Promise<DocumentPort>): DocumentPort 
     async navigate(id, signal, position) {
       return (await acquire(signal)).navigate(id, signal, position)
     },
-    async apply(edit, signal) {
-      return (await acquire(signal)).apply(edit, signal)
+    async apply(edit, signal, options) {
+      return (await acquire(signal)).apply(edit, signal, options)
     },
     releaseTargets() {
       active?.releaseTargets()
     },
     dispose() {
       disposed = true
+      for (const stop of subscriptions) stop()
+      subscriptions.clear()
       active?.dispose()
       active = undefined
     },

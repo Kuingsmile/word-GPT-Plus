@@ -19,6 +19,7 @@ import {
   type StoredProvider,
   StoredProviderSchema,
   StoredRecipeSchema,
+  validSettingsReferences,
   type WorkspaceData,
   workspaceExport,
   WorkspaceExportSchema,
@@ -37,6 +38,9 @@ export type StorageMode = 'opening' | 'persistent' | 'blocked' | 'memory'
 type WorkspaceChange =
   | { update: (data: WorkspaceData) => WorkspaceData; credentialChange?: CredentialChange }
   | { conversation: StoredConversation; create: boolean }
+  | { settings: (current: Settings) => Settings }
+  | { receipt: ExecutionReceipt }
+  | { deleteId: string }
 
 export class WorkspaceRepository {
   data: WorkspaceData = emptyWorkspace()
@@ -46,7 +50,6 @@ export class WorkspaceRepository {
   private pending: WorkspaceData | null = null
   private memoryCredentials = new Map<string, ProfileCredential>()
   private busy = false
-  private backupRevision: number | null = null
   private listeners = new Set<(reason: 'data' | 'session') => void>()
   private writes: Promise<void> = Promise.resolve()
   private disposed = false
@@ -82,14 +85,15 @@ export class WorkspaceRepository {
     this.pending = null
     this.mode = 'memory'
     this.failure = null
-    this.backupRevision = null
     this.publish()
   }
   private change(update: (value: WorkspaceData) => WorkspaceData, credentialChange?: CredentialChange): Promise<void> {
     return this.enqueue({ update, credentialChange })
   }
-  private async enqueue(change: WorkspaceChange): Promise<void> {
-    const operation = this.writes.then(() => this.commitChange(change))
+  private async enqueue(change: WorkspaceChange | ((current: WorkspaceData) => WorkspaceChange)): Promise<void> {
+    const operation = this.writes.then(() =>
+      this.commitChange(typeof change === 'function' ? change(this.data) : change),
+    )
     this.writes = operation.catch(() => undefined)
     await operation
   }
@@ -100,13 +104,8 @@ export class WorkspaceRepository {
     try {
       const revision = this.data.revision + 1
       const credentialChange = 'update' in change ? change.credentialChange : undefined
-      const next =
-        'conversation' in change
-          ? this.withConversation(change.conversation, change.create, revision)
-          : parseContract(
-              WorkspaceExportSchema,
-              workspaceExport({ ...change.update(this.data), revision }, this.clock()),
-            ).data
+      if (!Number.isSafeInteger(revision)) throw new ContractValidationError()
+      const next = this.applyChange(change, revision)
       if (this.mode === 'persistent') {
         try {
           if ('conversation' in change) {
@@ -128,18 +127,44 @@ export class WorkspaceRepository {
         else this.memoryCredentials.delete(profileId)
       }
       this.data = next
-      this.backupRevision = null
     } finally {
       this.busy = false
       this.publish()
     }
   }
-  private withConversation(conversation: StoredConversation, create: boolean, revision: number): WorkspaceData {
+  // Single-record writes preserve unrelated object identity. Validate foreign keys against
+  // the latest committed snapshot inside the queue, including concurrent deletes.
+  private applyChange(change: WorkspaceChange, revision: number): WorkspaceData {
     const current = this.data
+    if ('update' in change)
+      return parseContract(
+        WorkspaceExportSchema,
+        workspaceExport({ ...change.update(current), revision }, this.clock()),
+      ).data
+    if ('settings' in change) {
+      const settings = change.settings(current.settings)
+      if (!validSettingsReferences(settings, current.profiles, this.recipes)) throw new ContractValidationError()
+      return { ...current, revision, settings }
+    }
+    if ('receipt' in change) {
+      const { receipt } = change
+      if (!current.conversations.some(c => c.id === receipt.conversationId)) throw new ContractValidationError()
+      return { ...current, revision, operations: [...current.operations.filter(o => o.id !== receipt.id), receipt] }
+    }
+    if ('deleteId' in change) {
+      const conversations = current.conversations.filter(c => c.id !== change.deleteId)
+      if (conversations.length === current.conversations.length) throw new Error('history_not_found')
+      return {
+        ...current,
+        revision,
+        conversations,
+        operations: current.operations.filter(o => o.conversationId !== change.deleteId),
+      }
+    }
+    const { conversation, create } = change
     const previous = current.conversations.find(item => item.id === conversation.id)
     if (create && previous) throw new Error('history_conflict')
     if (!create && !previous) throw new Error('history_not_found')
-    if (!Number.isSafeInteger(revision)) throw new ContractValidationError()
     return {
       ...current,
       revision,
@@ -150,11 +175,11 @@ export class WorkspaceRepository {
   }
   async savePreferences(settings: unknown): Promise<void> {
     const parsed = parseContract(SettingsSchema, settings)
-    await this.change(data => ({ ...data, settings: parsed }))
+    await this.enqueue({ settings: () => parsed })
   }
   async patchPreferences(changes: Partial<Settings>): Promise<void> {
     const patch = structuredClone(changes)
-    await this.change(data => ({ ...data, settings: parseContract(SettingsSchema, { ...data.settings, ...patch }) }))
+    await this.enqueue({ settings: current => parseContract(SettingsSchema, { ...current, ...patch }) })
   }
   async readCredential(profileId: string): Promise<ProfileCredential | undefined> {
     if (this.disposed || !this.profiles.some(profile => profile.id === profileId)) return undefined
@@ -274,12 +299,6 @@ export class WorkspaceRepository {
       : data
     return encodeContract(WorkspaceExportSchema, workspaceExport(snapshot, this.clock()))
   }
-  acknowledgeExport(): void {
-    this.backupRevision = this.data.revision
-  }
-  get hasCurrentBackup(): boolean {
-    return this.backupRevision === this.data.revision
-  }
   async importData(json: string): Promise<void> {
     // Only a fresh workspace adopts imported preferences. Collisions reject the entire import.
     const imported = decodeContract(WorkspaceExportSchema, json).data
@@ -340,13 +359,16 @@ export class WorkspaceRepository {
   async renameConversation(id: string, title: string): Promise<void> {
     const name = conversationTitle(title, 256)
     if (!name) throw new Error('invalid_title')
-    await this.change(data => {
-      if (!data.conversations.some(item => item.id === id)) throw new Error('history_not_found')
+    // Resolve the latest checkpoint inside the queue to avoid overwriting a concurrent save.
+    await this.enqueue(data => {
+      const existing = data.conversations.find(item => item.id === id)
+      if (!existing) throw new Error('history_not_found')
       return {
-        ...data,
-        conversations: data.conversations.map(item =>
-          item.id === id ? { ...item, conversation: { ...item.conversation, title: name } } : item,
-        ),
+        conversation: parseContract(StoredConversationV2Schema, {
+          ...existing,
+          conversation: { ...existing.conversation, title: name },
+        }),
+        create: false,
       }
     })
   }
@@ -371,15 +393,7 @@ export class WorkspaceRepository {
     this.publish('session')
   }
   async deleteConversation(id: string): Promise<void> {
-    if (!this.hasCurrentBackup) throw new Error('export_required')
-    await this.change(data => {
-      if (this.backupRevision !== data.revision) throw new Error('export_required')
-      return {
-        ...data,
-        conversations: data.conversations.filter(c => c.id !== id),
-        operations: data.operations.filter(o => o.conversationId !== id),
-      }
-    })
+    await this.enqueue({ deleteId: id })
     if (this.activeConversationId === id) this.leaveChat()
   }
   async saveConversation(record: StoredConversation): Promise<void> {
@@ -387,11 +401,7 @@ export class WorkspaceRepository {
     await this.enqueue({ conversation, create: false })
   }
   async saveExecutionReceipt(receipt: ExecutionReceipt): Promise<void> {
-    const validated = parseContract(ExecutionReceiptSchema, receipt)
-    await this.change(data => ({
-      ...data,
-      operations: [...data.operations.filter(o => o.id !== validated.id), validated],
-    }))
+    await this.enqueue({ receipt: parseContract(ExecutionReceiptSchema, receipt) })
   }
   dispose(): void {
     this.disposed = true

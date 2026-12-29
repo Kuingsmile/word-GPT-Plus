@@ -8,7 +8,8 @@
         </button>
       </div>
       <label v-if="library.length > 6"
-        >{{ ui('Find a task') }}<input v-model="filter" type="search" :placeholder="ui('Search task names')"
+        >{{ ui('Find a task')
+        }}<input ref="search" v-model="filter" type="search" :placeholder="ui('Search task names')"
       /></label>
       <label v-if="teamPack">
         <input v-model="teamOnly" type="checkbox" />{{ t.teamOnly }} ({{ teamPack.recipes.length }})
@@ -71,17 +72,19 @@ import { taskName } from './locales/tasks.ts'
 import { loadTeamPrompts } from './team-prompts.ts'
 import { useUiLanguage } from './ui-language.ts'
 
-const { tasks, library, canEdit } = defineProps<{
+const { tasks, library, canEdit, slash } = defineProps<{
   tasks: ChatTasks
   library: LibraryRecipe[]
   hasMessage: boolean
   canEdit: boolean
+  slash?: boolean
 }>()
 const emit = defineEmits<{ close: []; pick: [task: LibraryRecipe, replace: boolean] }>()
 const { language, ui, valueText } = useUiLanguage()
 const t = computed(() => recipeMessages(language.value))
 const panel = ref<HTMLDialogElement>()
 const picker = ref<HTMLSelectElement>()
+const search = ref<HTMLInputElement>()
 const initial = tasks.current
 const choice = ref(initial?.id ?? 'builtin_summary')
 const filter = ref('')
@@ -150,7 +153,8 @@ const request = new AbortController()
 onUnmounted(() => request.abort())
 onMounted(async () => {
   panel.value?.showModal()
-  picker.value?.focus()
+  if (slash && search.value) search.value.focus()
+  else picker.value?.focus()
   try {
     teamPack.value = await loadTeamPrompts(request.signal)
   } catch {

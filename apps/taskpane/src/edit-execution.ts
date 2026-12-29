@@ -3,24 +3,27 @@ import {
   ContentConversionFailure,
   ContextFailure,
   type DirectReceipt,
+  type EditOptions,
   ExecutionFailure,
   organizationEdits,
   type OrganizationRequest,
   type StructuralSnapshot,
   toolResult,
+  type TrackingNotice,
   type WordEdit,
 } from '@word-gpt-plus/core'
 
 import type { ConversationController } from './conversation-controller.ts'
 import { newId, type PaneWordPort } from './document-pipeline.ts'
 
-type Owner = Pick<ConversationController, 'context' | 'runtime' | 'repository' | 'running' | 'message'>
+type Owner = Pick<ConversationController, 'context' | 'runtime' | 'repository' | 'running' | 'message' | 'agent'>
 
 /** Word owns undo. A local receipt describes the result, never an instruction to replay a write. */
 export class EditExecution {
   private cancellation: AbortController | null = null
   private agentWriting = false
   receipt: DirectReceipt | null = null
+  trackingNotice: TrackingNotice | null = null
   outline: StructuralSnapshot | null = null
   constructor(private readonly owner: Owner) {}
 
@@ -38,6 +41,7 @@ export class EditExecution {
     this.cancel()
     this.clearOutline()
     this.receipt = null
+    this.trackingNotice = null
   }
 
   private async local(work: (port: PaneWordPort, signal: Cancellation) => Promise<void>) {
@@ -54,6 +58,7 @@ export class EditExecution {
   }
   readOutline() {
     return this.local(async (port, signal) => {
+      this.owner.agent.releaseTargets()
       this.clearOutline()
       this.outline = await port.read({ scope: 'document' }, signal)
     })
@@ -63,6 +68,7 @@ export class EditExecution {
   }
   organize(request: OrganizationRequest) {
     return this.local(async (port, signal) => {
+      this.owner.agent.releaseTargets()
       if ('recipe' in request && !this.outline) this.outline = await port.read({ scope: 'document' }, signal)
       const edits = organizationEdits(this.outline, request)
       if (!edits.length) throw new ExecutionFailure('unchanged')
@@ -72,17 +78,23 @@ export class EditExecution {
   }
   insert(edit: Extract<WordEdit, { kind: 'insert_content' }>) {
     return this.local(async (port, signal) => {
+      this.owner.agent.releaseTargets()
       await this.write(port, [edit], signal)
       this.clearOutline()
     })
   }
-  async forAgent(edit: WordEdit, signal: Cancellation) {
+  async forAgent(edit: WordEdit, signal: Cancellation, trackChanges = false) {
     const { port } = this.owner.context
     if (!port) throw new ExecutionFailure('unsupported')
     if (this.applying) throw new ExecutionFailure('busy')
     this.agentWriting = true
     try {
-      const { outcome, code, count, officeCode } = await this.write(port, [edit], signal)
+      const { outcome, code, count, officeCode } = await this.write(port, [edit], signal, {
+        trackChanges,
+        notice: status => {
+          this.trackingNotice = status
+        },
+      })
       return toolResult(
         { outcome, code, count, ...(officeCode ? { officeCode } : {}) },
         outcome === 'completed' || outcome === 'noop' ? 'ok' : 'failed',
@@ -91,7 +103,7 @@ export class EditExecution {
       this.agentWriting = false
     }
   }
-  private async write(port: PaneWordPort, edits: WordEdit[], signal: Cancellation) {
+  private async write(port: PaneWordPort, edits: WordEdit[], signal: Cancellation, options?: EditOptions) {
     const conversationId = this.owner.runtime?.conversationId
     const receipt: DirectReceipt = {
       schemaVersion: 2,
@@ -107,7 +119,7 @@ export class EditExecution {
     try {
       for (const edit of edits) {
         if (signal.aborted) throw new ExecutionFailure('cancelled')
-        receipt.count += await port.apply(edit, signal)
+        receipt.count += await port.apply(edit, signal, options)
       }
       if (receipt.count) {
         receipt.outcome = 'completed'
