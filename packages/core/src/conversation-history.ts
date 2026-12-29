@@ -94,7 +94,13 @@ export const StoredConversationV2Schema = z
       return false
     if (
       value.conversation.turns.some(t =>
-        t.parts.some(p => p.type === 'image_ref' || p.type === 'source_ref' || p.type === 'image'),
+        t.parts.some(
+          p =>
+            p.type === 'image_ref' ||
+            p.type === 'source_ref' ||
+            p.type === 'image' ||
+            (p.type === 'tool_result' && p.images !== undefined),
+        ),
       )
     )
       return false

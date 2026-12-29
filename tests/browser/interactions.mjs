@@ -53,6 +53,33 @@ test('Chinese selection and Agent controls fit narrow dark and high-contrast pan
 })
 
 const focused = element => element.evaluate(el => el === globalThis.document.activeElement)
+
+test('Key points returns a list in Ask and inserts after the untouched selection in Agent', async t => {
+  const page = await openWord(t, 'NoProtection', 'Mac')
+  await connect(page)
+  const requests = await mockChat(page, [
+    'Chat list',
+    { tools: [{ id: 'points', name: 'insert_content', args: { mode: 'new_line', text: 'Monday shipment' } }] },
+    'Added the list.',
+  ])
+  await button(page, 'Key points').click()
+  await page.getByText('Chat list', { exact: true }).waitFor()
+  assert.match(requests[0].messages.at(-1).content, /Extract the key points.*Return only the result/)
+  assert.equal(requests[0].tools, undefined)
+  assert.deepEqual(await page.evaluate(() => globalThis.wordTest.writes), [])
+  await page.evaluate(() => {
+    globalThis.wordTest.writable = true
+  })
+  await button(page, 'Agent').click()
+  await button(page, 'Key points').press('Enter')
+  await page.getByText('Added the list.', { exact: true }).waitFor()
+  const prompt = requests[1].messages.at(-1).content
+  assert.match(prompt, /insert_content.*new_line.*after the current selection.*original text intact/)
+  assert.doesNotMatch(prompt, /replace|delete/i)
+  assert.equal(await page.evaluate(() => globalThis.wordTest.text), 'Ship on Monday.\rMonday shipment')
+  assert.match(await page.getByTestId('edit-receipt').innerText(), /Updated 1 place\s*· Press ⌘Z in Word to undo/)
+  assert.equal(await page.evaluate(() => globalThis.wordTest.reads), 0)
+})
 const selectedMode = page => label(page, 'Workflow').locator('[aria-pressed=true]').innerText()
 
 test('Slash opens the writing tasks search, restores focus and leaves literal slashes and IME input alone', async t => {

@@ -3,6 +3,7 @@ import { z } from 'zod'
 import type { ImagePart } from './conversations.ts'
 import type { Cancellation } from './ports.ts'
 import type { LabeledReference } from './sources.ts'
+import { IdSchema } from './validation.ts'
 
 export const SourcePositionSchema = z.enum(['select', 'start', 'end'])
 export type SourcePosition = z.infer<typeof SourcePositionSchema>
@@ -29,6 +30,28 @@ export const TableRequestSchema = z.strictObject({
   column: z.number().int().positive().optional(),
 })
 export type TableRequest = z.infer<typeof TableRequestSchema>
+
+export const ImageReadSchema = z
+  .strictObject({
+    scope: z.enum(['document', 'selection']).optional(),
+    targetId: IdSchema.optional(),
+    start: z.number().int().positive().optional(),
+    limit: z.number().int().min(1).max(4).optional(),
+  })
+  .refine(input => !(input.targetId && input.scope))
+export type ImageRead = z.infer<typeof ImageReadSchema>
+export interface PicturePage {
+  total: number
+  nextStart?: number
+  pictures: {
+    index: number
+    width: number
+    height: number
+    altTextTitle: string
+    altTextDescription: string
+    image?: ImagePart
+  }[]
+}
 
 export interface ContextBlock {
   targetId: string
@@ -93,6 +116,7 @@ export interface StructuralWordPort {
   readSelection?(signal: Cancellation): Promise<string>
   readContext(signal: Cancellation): Promise<CurrentDocument>
   read(request: AgentRead, signal: Cancellation): Promise<StructuralSnapshot>
+  readImages(request: ImageRead, signal: Cancellation): Promise<PicturePage>
   inspectTable(request: TableRequest, signal: Cancellation): Promise<TableInfo>
   readProperties(signal: Cancellation): Promise<DocumentProperties>
   readComments(request: AgentRead, signal: Cancellation): Promise<DocumentComment[]>

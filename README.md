@@ -35,7 +35,7 @@ Word GPT Plus is an open-source Microsoft Word add-in. Connect a model, ask a qu
 ## ✨ Features
 
 - **Multiple AI Providers with Direct Connections**:
-  - **OpenAI**: Native Responses API (with editable model names such as `gpt-5.4-mini`) and custom OpenAI-compatible Chat Completions endpoints
+  - **OpenAI** supports the native Responses API (default `gpt-5-mini`) and custom OpenAI-compatible Chat Completions endpoints
   - **Anthropic Claude**: Native Messages API with your Anthropic API key
   - **OpenRouter & DeepSeek**: Built-in presets with prefilled endpoints and editable model names
   - **Azure OpenAI**: Custom deployment names with Azure Responses and Chat Completions support
@@ -228,7 +228,8 @@ See [Platform-specific installation instructions](deployment/README.md#word-inst
 
 1. Open **Connection** in the task pane and pick a provider: **OpenAI Responses**, **Anthropic Claude**, **OpenRouter**, **DeepSeek**, **OpenAI-compatible**, **Azure OpenAI**, **Gemini**, **Groq**, or **Ollama**.
 2. Enter or confirm the model name (deployment name for Azure) and any required API key.
-   - For OpenAI, OpenRouter, DeepSeek or an OpenAI-compatible service, choose **Fetch models** to query the configured endpoint. You can also type the model name directly.
+   - For OpenAI, OpenRouter, DeepSeek, Groq, Anthropic, Gemini or an OpenAI-compatible service, choose **Fetch models** to query the configured endpoint. You can also type the model name directly.
+   - New **DeepSeek** profiles use [`deepseek-flash`](https://api-docs.deepseek.com/) with vision off by default. To switch an existing profile to Flash, select it under **Saved models**, enter `deepseek-flash` under **Model name**, and click **Save and use model**.
    - For local **Ollama**, click **List installed models** to fetch model names on demand. Make sure Ollama allows your add-in origin via `OLLAMA_ORIGINS` (see [HTTPS and local models](deployment/README.md#https-and-local-models)).
    - For any self-hosted or custom endpoint, allow the add-in's origin through CORS.
 3. Click **Test connection** to verify access, then click **Save and use model** to return to the conversation.
@@ -239,7 +240,9 @@ See [Platform-specific installation instructions](deployment/README.md#word-inst
 
 **Ask** streams the answer as the model writes it. The pane reads the current Word body and any selected text when you send a message. For example, select a paragraph and ask “How does this affect the deadline in the last section?”
 
-The pane remembers the last **Ask** or **Agent** choice. Selecting text in Word shows a character count and shortcuts for **Polish**, **Translate**, **Condense** and **Key points**. They send the current selection with the task, leave your draft intact and skip the automatic body and reference attachments. **Agent** can replace the selection directly.
+The pane remembers the last **Ask** or **Agent** choice. Selecting text in Word shows a character count and four shortcuts. They send just the current selection and task, leaving your draft intact. **Ask** returns the result in chat. In **Agent**, **Polish**, **Translate** and **Condense** replace the selection. **Key points** asks Agent to insert a list after the selection and keep the original text.
+
+Use **Edit & resend** next to a message to change it, or **Regenerate** under a reply to run the original prompt again. Both use the current model, workflow and attachments and replace the reply and all later messages in this chat. Branch first to keep both versions. Earlier Word edits remain, and Agent may edit Word again.
 
 For plain chat, choose **Ask**, clear **Current document** and deselect any references. You can still copy or insert the reply. A long document or chat can exceed a model's context window. Choose a larger model, start a new chat or attach less material.
 
@@ -247,7 +250,9 @@ For plain chat, choose **Ask**, clear **Current document** and deselect any refe
 
 Choose **Agent** and describe the change. For example, “Find the delivery schedule, change Monday to Tuesday and format the heading as Heading 2.” Agent can read the body, selection, sections, headers, footers, footnotes, endnotes, comments, properties and tables. It can also navigate to text and apply multiple changes in sequence.
 
-**Agent edits Word directly.** Its tools remain available when **Current document** is off. Expand steps in the chat to see results. Use a paragraph link after completion to select the corresponding range in Word. **Stop** ends the run. A change that has already reached Word may still finish. Check Word after a sync error before retrying and use Word's Undo to reverse changes.
+With vision enabled in **Connection**, Agent can inspect inline pictures in the selection, a specific paragraph or the document body. The selected provider receives picture data and alt text when Agent uses this tool.
+
+**Agent edits Word directly.** Its tools remain available when **Current document** is off. Expand steps in the chat to see results. Use a paragraph link after completion to select the corresponding range in Word. **Stop** ends the run. A change that has already reached Word may still finish. Check Word after a sync error before retrying. To undo changes in Word, press Ctrl+Z or ⌘Z on macOS.
 
 Enable **Edit with Track Changes** for native revision review. On supported hosts the add-in temporarily enables tracking for Agent writes and restores the previous mode. If Word cannot enable tracking, a notice appears and edits use Word's current setting. The option starts off.
 
@@ -296,7 +301,7 @@ The tool reads formatting stored in Word. It cannot interpret written instructio
 
 1. Drop files on the composer or open **+ → References → Add files**. You can paste an image directly into the message box. To add text, paste it in **References**, give it an optional title and choose **Add reference**.
 2. The pane reads UTF-8 TXT and Markdown, DOCX body text and selectable text in unlocked PDFs locally. Scanned pages require OCR elsewhere. Use **View text** to check the result. PNG, JPEG, GIF and WebP require a model that accepts images.
-3. Each item starts selected. Both workflows send the titles and full extracted text of selected files plus selected images on each ordinary message. Deselect or remove items to leave them out. Switching profiles keeps the selection. Switching chats or closing the pane clears it.
+3. Each item starts selected. Use the × above the message box to remove it. Both workflows send selected images once. To send an image again, attach it again. Selected documents and pasted text go with each ordinary message until you deselect or remove them, change chats or close the pane.
 
 ### 8. Configuration Tips
 

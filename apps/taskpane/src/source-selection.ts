@@ -27,6 +27,11 @@ export class SourceSelection {
   get images() {
     return this.selected.flatMap(entry => (entry.image ? [entry.image] : []))
   }
+  // A paste made while Word is reading belongs to the next message.
+  consumeImages(sent: readonly ImagePart[]) {
+    const images = new Set(sent)
+    this.entries = this.entries.filter(entry => !entry.image || !images.has(entry.image))
+  }
   // Picker, drop and clipboard all use the same cancellable, sequential parser.
   async attach(files: File[]) {
     if (this.reader || !files.length) return

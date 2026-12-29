@@ -39,15 +39,21 @@ const { replyLanguage, workflow } = defineProps<{
 }>()
 const emit = defineEmits<{ quick: [prompt: string] }>()
 const included = defineModel<boolean>({ required: true })
-const actions = [
+const replacements = [
   { label: 'Polish', prompt: 'Polish the selected text for clarity and preserve its meaning and tone.' },
   { label: 'Translate', prompt: 'Translate the selected text into {0}.' },
   { label: 'Condense', prompt: 'Shorten the selected text while preserving the main ideas.' },
-  { label: 'Key points', prompt: 'Extract the key points of the selected text as a short list.' },
+]
+const actions = [
+  ...replacements.map(action => ({ ...action, agent: 'Replace only the current selection in Word with the result.' })),
+  {
+    label: 'Key points',
+    prompt: 'Extract the key points of the selected text as a short list.',
+    agent:
+      'Use insert_content with mode new_line to insert the list after the current selection in Word. Leave the original text intact.',
+  },
 ]
 function prompt(action: (typeof actions)[number]) {
-  const instruction =
-    workflow === 'agent' ? 'Replace only the current selection in Word with the result.' : 'Return only the result.'
-  return ui(action.prompt, replyLanguage) + ' ' + ui(instruction)
+  return ui(action.prompt, replyLanguage) + ' ' + ui(workflow === 'agent' ? action.agent : 'Return only the result.')
 }
 </script>

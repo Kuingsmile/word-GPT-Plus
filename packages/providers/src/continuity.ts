@@ -10,11 +10,22 @@ interface State {
   nativeCalls: NativeCalls
 }
 
-// Content parts contain only primitive fields. Compare them directly without serializing the document again.
-function sameParts(expected: ContentPart[], actual: Record<string, unknown>[]) {
+// Compare inline bytes by value, including nested result images cloned by contract validation.
+function sameParts(expected: ContentPart[], actual: ContentPart[]): boolean {
   return (
     expected.length === actual.length &&
-    expected.every((part, i) => Object.entries(part).every(([key, value]) => actual[i]![key] === value))
+    expected.every((part, i) => {
+      const other = actual[i]!
+      if (part.type === 'tool_result')
+        return (
+          other.type === 'tool_result' &&
+          part.callId === other.callId &&
+          part.outcome === other.outcome &&
+          part.resultJson === other.resultJson &&
+          sameParts(part.images ?? [], other.images ?? [])
+        )
+      return Object.entries(part).every(([key, value]) => Reflect.get(other, key) === value)
+    })
   )
 }
 

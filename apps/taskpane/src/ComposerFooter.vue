@@ -9,7 +9,11 @@
       @error="controller.error($event)"
     />
     <p v-if="receipt" class="word-result" role="status" data-testid="edit-receipt" :data-outcome="receipt.outcome">
-      {{ wordError(language, receipt.code, receipt.officeCode) }}
+      <span v-if="receipt.outcome === 'completed' && receipt.count">
+        {{ ui(receipt.count === 1 ? 'Updated 1 place' : 'Updated {0} places', receipt.count) }}
+        <span class="undo-hint"> · {{ ui('Press {0} in Word to undo', edits.undoShortcut) }}</span>
+      </span>
+      <template v-else>{{ wordError(language, receipt.code, receipt.officeCode) }}</template>
       <span v-if="receipt.outcome === 'unknown' && receipt.code !== 'sync_failed'">{{
         ui('Check the document before trying again.')
       }}</span>

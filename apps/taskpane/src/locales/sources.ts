@@ -1,6 +1,6 @@
 const en = {
   title: 'References',
-  help: 'Selected references go to the current model with your next message.',
+  help: 'Images are sent once. Documents and text stay attached.',
   read: 'Add files',
   file: 'Choose reference files',
   cancel: 'Cancel file read',
@@ -22,7 +22,7 @@ const en = {
 } as const
 const zh: Record<keyof typeof en, string> = {
   title: '参考资料',
-  help: '发送消息时，勾选的参考资料会一并发给当前模型。',
+  help: '图片只发送一次。文档和文本会保持选中。',
   read: '添加文件',
   file: '选择参考文件',
   cancel: '取消读取',

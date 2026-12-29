@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
+import { describeTool, readToolObject, toolProgress } from '../apps/taskpane/src/locales/tool-record.ts'
 import { AgentRun, agentTools, ToolRegistry, toolResult } from '../packages/core/src/agent.ts'
+import { StoredConversationV2Schema } from '../packages/core/src/conversation-history.ts'
 import { ReadRequestSchema } from '../packages/core/src/document-context.ts'
 import { ExecutionFailure } from '../packages/core/src/edit-execution.ts'
 import { ToolDefinitionSchema } from '../packages/core/src/provider-io.ts'
@@ -16,10 +18,23 @@ const call = (name, args = {}, id = name) => ({
 const batch = (...calls) => [...calls, { type: 'completed', finishReason: 'tool_calls' }]
 const results = input => input.conversation.turns.at(-1).parts.map(p => JSON.parse(p.resultJson))
 
+test('Malformed tool requests and results preserve localized status without rendering non-object JSON', () => {
+  for (const input of ['', '{"truncated":', 'null', '42', 'false', '[]', '[{"count": 3}]', '"text"']) {
+    const record = readToolObject(input)
+    assert.deepEqual(record, {})
+    assert.equal(describeTool('en', record), '')
+    assert.equal(toolProgress('zh-cn', 'read_document', 'completed', [], record, record), '已读取文档')
+  }
+  const valid = readToolObject('{"images":3}')
+  assert.equal(describeTool('en', valid), '3 images')
+  assert.equal(describeTool('zh-cn', valid), '3 张图片')
+})
+
 test('A connected Word host exposes every built-in action with portable input schemas', () => {
   const definitions = agentTools.definitions(true)
   for (const definition of definitions) ToolDefinitionSchema.parse(definition)
   const schemas = new Map(definitions.map(d => [d.name, d.inputSchema]))
+  assert.match(agentTools.get('find_replace').description, /find to 255 characters.*edit_text/)
   assert.deepEqual([...schemas.keys()].sort(), [
     'add_comment',
     'calculate',
@@ -35,6 +50,7 @@ test('A connected Word host exposes every built-in action with portable input sc
     'organize',
     'read_comments',
     'read_document',
+    'read_images',
     'read_properties',
     'replace_cell',
   ])
@@ -48,12 +64,105 @@ test('A connected Word host exposes every built-in action with portable input sc
     'endnote',
   ])
   assert.deepEqual(schemas.get('navigate_source').properties.position.enum, ['select', 'start', 'end'])
+  assert.deepEqual(schemas.get('read_images').properties.scope.enum, ['document', 'selection'])
+  for (const invalid of [
+    { scope: 'header' },
+    { scope: 'selection', targetId: 't1' },
+    { start: 0 },
+    { limit: 5 },
+    { url: 'https://invalid.test' },
+  ])
+    assert.throws(() => agentTools.parse(agentTools.get('read_images'), JSON.stringify(invalid)), {
+      code: 'agent_invalid_call',
+    })
   assert.deepEqual(schemas.get('insert_content').properties.format.enum, ['plain', 'markdown'])
   assert.deepEqual(schemas.get('replace_cell').required, ['text'])
   for (const invalid of [{ page: 0 }, { page: 1.5 }, { headingLevel: 10 }, { scope: 'unknown' }, { chunk: 2 }])
     assert.throws(() => agentTools.parse(agentTools.get('read_document'), JSON.stringify(invalid)), {
       code: 'agent_invalid_call',
     })
+})
+
+test('Image reads are denied before touching Word on text-only profiles and give the model recovery instructions', async t => {
+  const { pane } = await workspace(t)
+  let reads = 0
+  pane.setDocumentPort(
+    word({
+      async readImages() {
+        reads++
+      },
+    }),
+  )
+  pane.context.includeDocument = false
+  const model = transport(batch(call('read_images', { scope: 'selection' })), answer('Vision is off.'))
+  pane.setTransport(model)
+  await pane.send('Inspect', 'agent')
+  assert.equal(reads, 0)
+  assert.equal(pane.agent.view.activity[0].status, 'denied')
+  const [result] = results(model.calls[1])
+  assert.equal(result.code, 'vision_disabled')
+  assert.match(result.recovery, /Enable vision in Connection settings/)
+  assert.ok(!model.calls[1].conversation.turns.at(-1).parts[0].images)
+})
+
+test('Agent keeps inline image bytes only on live tool results and rejects them in archives', async t => {
+  const { pane, repo } = await workspace(t)
+  const image = { type: 'image', mediaType: 'image/png', data: 'iVBORw0KGgo=' }
+  const reads = []
+  pane.setDocumentPort(
+    word({
+      async readImages(request) {
+        reads.push(request)
+        return {
+          total: 3,
+          nextStart: 3,
+          pictures: [
+            {
+              index: 1,
+              width: 55,
+              height: 42,
+              altTextDescription: 'private alt text',
+              altTextTitle: 'private title',
+              image,
+            },
+            { index: 2, width: 30, height: 12, altTextDescription: 'unsupported picture', altTextTitle: '' },
+          ],
+        }
+      },
+    }),
+  )
+  const model = {
+    ...transport(
+      batch(call('read_document')),
+      batch(call('read_images', { targetId: 'target_1', limit: 2 })),
+      batch(call('read_properties')),
+      answer('A chart'),
+      answer('Next'),
+    ),
+    visionSupported: true,
+  }
+  pane.setTransport(model)
+  await pane.send('Read a chart', 'agent')
+  assert.deepEqual(reads, [{ targetId: 'target_1', limit: 2 }])
+  const result = model.calls[2].conversation.turns.at(-1).parts[0]
+  const metadata = JSON.parse(result.resultJson)
+  assert.equal(metadata.images[0].altTextDescription, 'private alt text')
+  assert.equal(metadata.images[0].imageIndex, 1)
+  assert.equal(metadata.images[1].error, 'unsupported_image')
+  assert.equal(metadata.nextStart, 3)
+  assert.deepEqual(result.images, [image])
+  assert.doesNotMatch(result.resultJson, /iVBOR/)
+  assert.equal(pane.agent.view.activity[1].targets[0].id, 'target_1')
+  assert.match(JSON.stringify(model.calls[3]), /iVBOR/)
+  const archive = pane.runtime.archive()
+  const summary = archive.conversation.turns.filter(turn => turn.role === 'tool')[1].parts[0]
+  assert.equal(JSON.parse(summary.resultJson).images, 2)
+  assert.ok(!('images' in summary))
+  summary.images = [image]
+  assert.equal(StoredConversationV2Schema.safeParse(archive).success, false)
+  await pane.send('Next question', 'ask')
+  for (const value of [repo.exportData(), JSON.stringify(pane.chatView), JSON.stringify(model.calls[4])])
+    assert.doesNotMatch(value, /iVBOR|private alt text|private title|unsupported picture/)
 })
 
 test('Without Word, Agent runs utilities and stores readable results', async t => {

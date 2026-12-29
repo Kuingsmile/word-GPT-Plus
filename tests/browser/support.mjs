@@ -120,11 +120,11 @@ async function mockChat(page, replies) {
     const calls = typeof reply === 'object' && reply?.tools
     const response = calls
       ? {
-          tool_calls: calls.map(({ id, name, args }, index) => ({
+          tool_calls: calls.map(({ id, name, args, argumentsJson }, index) => ({
             id,
             index,
             type: 'function',
-            function: { name, arguments: JSON.stringify(args) },
+            function: { name, arguments: argumentsJson ?? JSON.stringify(args) },
           })),
         }
       : { content: reply }

@@ -241,7 +241,7 @@ const t = computed(() =>
   props.language === 'zh-cn'
     ? {
         read: '读取文档大纲',
-        local: '在 Word 中直接应用更改。可按 Ctrl+Z 撤销。',
+        local: `在 Word 中直接应用更改。可按 ${props.controller.edits.undoShortcut} 撤销。`,
         target: '段落或表格',
         style: '内置样式',
         custom: '自定义或本地化样式名称',
@@ -268,7 +268,7 @@ const t = computed(() =>
       }
     : {
         read: 'Read document outline',
-        local: 'Changes apply directly in Word. Use Ctrl+Z to undo.',
+        local: `Changes apply directly in Word. Use ${props.controller.edits.undoShortcut} to undo.`,
         target: 'Paragraph or table',
         style: 'Built-in style',
         custom: 'Custom or localized style name',

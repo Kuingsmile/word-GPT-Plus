@@ -70,6 +70,14 @@ export const uiMessages: Record<string, string> = {
   'Request details': '请求详情',
   'Check connection': '检查连接',
   'Edit prompt': '编辑提示词',
+  'Edit & resend': '编辑并重新发送',
+  'Edit message': '编辑消息',
+  Resend: '重新发送',
+  Regenerate: '重新生成',
+  'Replace this reply?': '替换这条回复？',
+  'This replaces the reply and all later messages using the current model and attachments.':
+    '将使用当前模型和附件重新生成回复，并移除之后的所有消息。',
+  'Previous Word edits remain. Agent may edit Word again.': '之前的 Word 修改会保留。智能体可能再次修改文档。',
   'The provider rejected the API key. Check your saved connection.': '服务商拒绝了 API 密钥，请检查连接设置。',
   'This key does not have access to the selected model or deployment.': '此密钥无权访问所选模型或部署。',
   'The provider is limiting requests. Wait a moment before retrying.': '服务商限制了请求频率，请稍后重试。',
@@ -402,6 +410,8 @@ export const uiMessages: Record<string, string> = {
   'Insert at end': '在文档末尾插入',
   'Plain text': '纯文本',
   Thinking: '思考过程',
+  'Thinking…': '思考中…',
+  'Thinking… · {0} chars': '思考中… · {0} 字',
   'Insert code into Word': '将代码插入 Word',
   'Insert table into Word': '将表格插入 Word',
   'Insertion options': '插入选项',
@@ -424,6 +434,8 @@ export const uiMessages: Record<string, string> = {
   'Shorten the selected text while preserving the main ideas.': '请精简选中文本，保留主要观点。',
   'Extract the key points of the selected text as a short list.': '请提取选中文本的要点，列成简短的清单。',
   'Replace only the current selection in Word with the result.': '请用结果替换 Word 中的当前选区，其他内容保持不变。',
+  'Use insert_content with mode new_line to insert the list after the current selection in Word. Leave the original text intact.':
+    '请使用 insert_content 的 new_line 模式，在 Word 当前选区后另起一行插入要点清单，保留原文不变。',
   'Return only the result.': '请仅返回结果。',
   'Agent can edit Word': '智能体可编辑 Word',
   'Edit with Track Changes': '编辑时开启修订',
@@ -440,6 +452,9 @@ export const uiMessages: Record<string, string> = {
     '导入失败，请检查备份格式、存储空间和重复记录。',
   'Could not complete this action ({0}).': '操作未完成（{0}）。',
   'Check the document before trying again.': '请先检查文档再重试。',
+  'Updated 1 place': '已更新 1 处',
+  'Updated {0} places': '已更新 {0} 处',
+  'Press {0} in Word to undo': '在 Word 中按 {0} 撤销',
   'Agent can read and edit Word directly, even when automatic document sharing is off.':
     '即使关闭自动附带文档，智能体也能直接读取和编辑 Word 文档。',
   'Ask a question or use Agent to edit in Word.': '可以直接提问，也可以让智能体编辑 Word 文档。',
@@ -465,6 +480,9 @@ export const uiMessages: Record<string, string> = {
   'Document end': '文档末尾',
   'Reopen a conversation or branch from a reply to continue chatting.': '重新打开对话或从回复创建分支即可继续聊天。',
   'Read Word text and structure': '读取 Word 文本和结构',
+  'Read inline pictures': '读取行内图片',
+  'Enable vision in Connection settings for a model that supports images.':
+    '请在“连接”设置中为支持图片的模型启用视觉功能。',
   'Navigate in Word': '在 Word 中定位',
   'Edit Word text': '编辑 Word 文本',
   'Inspect a table': '查看表格',
@@ -624,6 +642,8 @@ export const uiValues: Record<string, string> = {
   host_error: 'Word 操作失败',
   context_stale: 'Word 会话已关闭',
   agent_invalid_call: '工具调用无效',
+  vision_disabled: '未启用视觉功能',
+  target: '目标范围',
   protocol: '响应格式无效',
 }
 

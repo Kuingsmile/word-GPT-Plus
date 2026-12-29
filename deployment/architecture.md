@@ -29,15 +29,19 @@ for simulated development outside Word.
    coalesces Word events at 150 ms intervals. It reads only the selection, counts Unicode code points
    and displays a short preview without moving the cursor or sending a request. Quick actions read
    the selection again at click time, skip the automatic body, task and files, and preserve draft text.
-   In Agent mode they request a replacement in Word. Ordinary Retry resolves the current attachments again.
+   Ask returns the result in chat. In Agent, **Polish**, **Translate** and **Condense** request a
+   replacement. **Key points** requests `insert_content` with `mode: "new_line"` after the selection
+   and explicitly preserves the original text. Ordinary Retry resolves the current attachments again.
 3. [References](../apps/taskpane/src/source-selection.ts) start selected. File picker, drop and image
    paste share one cancellable reader. Pasted text, UTF-8 text, Markdown, DOCX and text PDFs contribute
    their titles and extracted text. [File parsing](../apps/taskpane/src/reference-file.ts) loads PDF.js
    and its worker from the same static build on the first PDF. It extracts selectable text page by page
    without OCR. A separate [worker](../apps/taskpane/src/docx-worker.ts) unpacks the DOCX.
-   PNG, JPEG, GIF and WebP attachments require a vision-enabled model. The adapters translate the
-   temporary base64 parts to each provider's image format. Changing models keeps the selection.
-   Changing chats drops the files.
+   [Attachment chips](../apps/taskpane/src/ComposerAttachments.vue) show selected items above the
+   composer. Each has a named remove button. PNG, JPEG, GIF and WebP thumbnails require a vision-enabled
+   profile to send. Once context is ready, the pane removes only the images captured for that message.
+   A failed Word read, a selection shortcut or a later paste leaves unsent images available. Selected
+   text and documents stay attached across turns and model switches. Changing chats drops the files.
    Clicking a matching citation in a reply opens the source list.
 4. The current model receives the conversation's completed messages, including messages from other providers
    and imported chats. Failed attempts and old tool calls are excluded from new prompts. For a plain conversation
@@ -47,21 +51,36 @@ for simulated development outside Word.
    status. The [session](../apps/taskpane/src/conversation-session.ts) publishes progressive Markdown at
    roughly 96 ms intervals and flushes terminal events immediately. Provider thinking fields, thought
    parts and split `<think>` tags produce separate reasoning deltas. The collapsed **Thinking** section
-   is transient. Copy, insert, DOCX, saved chats and workspace backups use the answer text only.
+   shows a live Unicode character count until reply text arrives or streaming ends. Copy, insert, DOCX,
+   saved chats and workspace backups use the answer text only.
    An adapter can replay native thinking fields or signatures within its live protocol continuation.
+6. [Edit & resend and Regenerate](../apps/taskpane/src/ChatWorkspace.vue) reuse the user turn in the
+   same chat. The runtime maps an answer back to its original prompt across any intervening tool calls.
+   It rebuilds the completed prefix with the current model, workflow and context. The composer draft
+   stays separate. Failed or cancelled context preparation restores the previous conversation. On dispatch,
+   later turns, outcomes, live citations, thinking and provider state are discarded. Regenerating an older
+   reply or using Agent in Word requires confirmation. Previous Word edits and their receipts remain.
 
 ## Provider requests and continuity
 
-- The pane sends requests directly to the configured provider. **Fetch models** makes an explicit
-  [GET to the validated base URL plus `/models`](../packages/providers/src/browser/models.ts)
-  for OpenAI Responses, OpenRouter, DeepSeek or a compatible profile. It uses only the matching
-  credential and omits cookies and redirects. Editing the destination cancels discovery. Manual entry
-  stays available. Ollama uses its local tags API. New profiles request up to 8,192 output tokens.
-- The resolver hashes the Word body with SHA-256. The runtime quotes the body as untrusted reference
-  data after the stable instructions and before chat turns. The prefix stays identical across requests
+- The pane sends requests directly to the configured provider. [Fetch models](../packages/providers/src/browser/models.ts)
+  issues a GET under the validated base URL. OpenAI Responses, compatible profiles, OpenRouter, DeepSeek
+  and Groq append `/models`. Anthropic uses `/v1/models` and Gemini uses `/v1beta/models`. Their page
+  cursors stay on the same URL. Gemini names lose the `models/` prefix and the list skips entries that
+  explicitly lack `generateContent`. Provider-specific authentication stays in headers. Requests omit
+  cookies and reject redirects. Editing the destination cancels discovery. Manual entry stays available.
+  Ollama uses its local tags API.
+- [New profile defaults](../apps/taskpane/src/model-profile.ts) include `gpt-5-mini`, `claude-sonnet-4-6`,
+  `gemini-3.5-flash-lite`, Groq's `openai/gpt-oss-20b` and DeepSeek's [`deepseek-flash`](https://api-docs.deepseek.com/).
+  The DeepSeek preset uses Chat Completions with vision off by default. Saved profiles retain their own
+  model IDs and options. The default output limit is 8,192 tokens.
+- The resolver hashes the Word body with SHA-256. The runtime marks it as untrusted reference data
+  between `<document>` and `</document>`, preserving raw quotes and line breaks after the stable
+  instructions and before chat turns. The prefix stays identical across requests
   and tool continuations while the body and instructions are unchanged. New content, removing the
-  attachment, changing instructions or changing the transport invalidates continuity. The provider
-  still receives the context and decides whether to cache it. No provider cache or cost saving is assumed.
+  attachment, changing instructions or changing the transport invalidates continuity.
+  [Anthropic](../packages/providers/src/anthropic.ts) sends nonempty system instructions as a text
+  block with `cache_control: { type: 'ephemeral' }`. Providers decide cache eligibility and billing.
 - A selection, file or image belongs to that request. A provider continuation containing those inputs
   can support the current tool sequence. Later prompts rebuild from completed chat text to avoid replaying
   the old attachments. Tool evidence, native provider state and live ranges stay out of IndexedDB.
@@ -83,9 +102,10 @@ content and change it. Without Word, Agent offers the two utility tools.
 | Tools | Behavior |
 | --- | --- |
 | `read_document`, `navigate_source` | Read the body, selection, a section, header, footer, footnote or endnote. Filter by heading, level, keyword or supported page number. Select a returned range or place the cursor at either end. |
+| `read_images` | Inspect inline pictures in the body (default), current selection or one live `targetId`. Use one-based `start` and `limit` (1–4, default 4). Continue with `nextStart` when present. |
 | `read_properties`, `read_comments`, `inspect_table` | Read metadata and comments, or inspect the selected cell or a cell by table, row and column. |
 | `edit_text`, `insert_content` | Edit the selection or returned text targets. Insert plain text or supported Markdown at a placement. |
-| `add_comment`, `find_replace` | Comment on the selection or a returned target. Replace literal matches in the body, selection or target, with optional case and whole-word matching. |
+| `add_comment`, `find_replace` | Comment on the selection or a returned target. Replace literal matches with optional case and whole-word matching. Word limits `find` to 255 characters. Use `edit_text` for longer matches. |
 | `create_table`, `edit_table` | Insert rectangular data before or after a range. Add or remove rows and columns or update multiple cells in the selected or numbered table. Indices start at 1. Validate all cell coordinates and supplied originals before dispatch. |
 | `organize`, `move_paragraph`, `replace_cell` | Apply styles, lists, indents and page breaks, move a paragraph or update cell text. |
 | `get_datetime`, `calculate` | Provide time and arithmetic results without Word. |
@@ -96,7 +116,22 @@ story leaves earlier ranges available. [Inline activity](../apps/taskpane/src/To
 run-local call IDs to show progress and results. After completion, live targets support jumping to
 the original ranges, including a location picker for multi-paragraph reads. A new request, a different
 chat or model, local editing or outline work, and pane disposal release those ranges. Stopping or
-failing a run releases its handles. Reopened records cannot navigate or replay a call.
+failing a run releases its handles. Reopened records cannot navigate or replay a call. The renderer
+parses request and result JSON independently and falls back to the localized action and status for
+truncated records, arrays or scalar values.
+
+The [picture reader](../packages/office/src/document-images.ts) loads `inlinePictures` metadata, then
+queues `getBase64ImageSrc()` for the requested page in one batch. A stale target fails without falling
+back to the document. A text-only profile gets guidance to enable vision in **Connection** before
+any picture is read. Dimensions, alt text and image indices are model-readable metadata. Unrecognized
+formats return metadata with an error. Valid image bytes travel separately in the live tool result.
+The saved transcript contains only a summary.
+
+[Protocol translation](../packages/providers/src/shared.ts) puts image blocks in Responses function
+outputs, Anthropic tool results and Gemini 3+ function responses. Earlier Gemini models receive
+inline data alongside the function responses. Chat Completions and Ollama receive all text tool
+results first, followed by image-bearing user messages associated with the results by position.
+These generated messages exist only in the provider exchange. They never become user turns in chat.
 
 [AgentRun](../packages/core/src/agent.ts) processes each batch in order, including multiple writes. A tool
 failure becomes a result the model can use on the next step. The run continues until the model finishes, the
@@ -130,7 +165,8 @@ By default Word keeps its tracking setting. **Edit with Track Changes** opts Age
 set TrackAll before dispatch and restore the previous mode in cleanup, including after cancellation
 or failure. If someone changes the mode during the write, the pane preserves that choice. Unsupported
 hosts retain the current setting and display a notice. If cleanup fails, check the mode in Word.
-Use Word's own Undo command, once per change as needed.
+Successful direct edits show the number of changes and Word's Undo shortcut (⌘Z on macOS, Ctrl+Z
+on Windows). Use Word's own Undo command once per change as needed.
 
 Stop cancels future work. A change already submitted to Word may finish. A lost sync response after dispatch
 produces an uncertain result and the pane shows the Office error code when available. Inspect Word before
@@ -201,8 +237,12 @@ and any displayed diagnostic code. Keep keys and document contents out of issue 
   reach the selected model. Test Stop and Retry with a slow provider.
 - Insert a reply at the cursor, replace a selection, append at the end and insert a Markdown list and table.
   Verify Undo with Track Changes both on and off. Inspect surrounding styles, fields, pictures and bookmarks.
-- Drag in a PDF, paste an image, compare vision and text-only profiles and confirm removing the items
-  excludes them from the next message. Check keyboard navigation and the selection count while typing.
+- Drag in a PDF and paste an image. Send once, switch to a text-only profile and check that only the
+  PDF remains. Remove it with the keyboard. Check that Agent adds key points after selected text.
+- Regenerate a reply after changing the document. Edit an earlier prompt and reopen the chat to
+  verify that later turns are gone and previous Word edits remain.
+- Ask Agent to describe inline pictures in the selection and a specific paragraph. Check the vision
+  setting guidance on a text-only profile. Verify the Word undo shortcut on each supported platform.
 - Ask Agent to read several stories, navigate back, add a comment, replace matches and update a table.
   Check TrackAll restoration and Word's undo stack. Test permission failures and connection loss using
   a separate copy.

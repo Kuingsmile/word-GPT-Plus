@@ -194,7 +194,7 @@
 
 <script setup lang="ts">
 import type { EndpointProfile, ProviderInvocation } from '@word-gpt-plus/core'
-import { listModels, ProviderFailure } from '@word-gpt-plus/providers/browser'
+import { listModels, ProviderFailure, supportsModelDiscovery } from '@word-gpt-plus/providers/browser'
 import { computed, onUnmounted, ref, shallowRef, toRaw, watch } from 'vue'
 
 import AppIcon from './AppIcon.vue'
@@ -268,7 +268,7 @@ watch(
 // on destination or auth changes, even when editing an existing profile in place.
 const discover = computed(() => {
   const profile = draft.value
-  if (!['openai_responses', 'compatible_chat'].includes(profile.adapter)) return
+  if (!supportsModelDiscovery(profile.adapter)) return
   const endpoint = profile.endpoint
   const auth = profile.connection.auth
   const entered = secret.value.trim()

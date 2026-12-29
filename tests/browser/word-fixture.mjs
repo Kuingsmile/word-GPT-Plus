@@ -3,6 +3,7 @@ function installWordFixture(protectionType, platform, trackingAvailable) {
   const test = (globalThis.wordTest = {
     reads: 0,
     selectionReads: 0,
+    imageReads: [],
     writes: [],
     unexpected: [],
     tracked: 0,
@@ -169,7 +170,21 @@ function installWordFixture(protectionType, platform, trackingAvailable) {
       get() {
         const pictures = []
         for (let i = story.text.indexOf('\uFFFC', start); i >= 0 && i < end; i = story.text.indexOf('\uFFFC', i + 1))
-          pictures.push(object({ getRange: kind => range(story, i, i + 1, paragraphs).getRange(kind) }))
+          pictures.push(
+            object({
+              getRange: kind => range(story, i, i + 1, paragraphs).getRange(kind),
+              width: 128,
+              height: 96,
+              altTextTitle: 'Diagram ' + i,
+              altTextDescription: 'A confidential diagram',
+              getBase64ImageSrc() {
+                test.imageReads.push({ story: story.name, offset: i })
+                return {
+                  value: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+                }
+              },
+            }),
+          )
         return collection(pictures)
       },
     })
@@ -200,6 +215,7 @@ function installWordFixture(protectionType, platform, trackingAvailable) {
       getRange: () => range(story, 0, story.text.length, body.paragraphs),
       insertParagraph: (text, mode) => newParagraph(story, text, mode, 0, story.text.length),
     }))
+    Object.defineProperty(body, 'inlinePictures', { get: () => body.getRange().inlinePictures })
     story.reset = value => {
       story.text = value
       const lists = new Map()

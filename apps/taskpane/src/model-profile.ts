@@ -20,7 +20,7 @@ export const providerDefaults: Record<ProviderPreset, PresetDefaults> = {
   openai_responses: {
     adapter: 'openai_responses',
     label: 'OpenAI Responses',
-    model: 'gpt-5.4-mini',
+    model: 'gpt-5-mini',
     endpoint: 'https://api.openai.com/v1',
     protocol: 'responses',
     auth: 'bearer',
@@ -39,7 +39,7 @@ export const providerDefaults: Record<ProviderPreset, PresetDefaults> = {
     endpoint: 'https://api.anthropic.com',
     protocol: 'anthropic_messages',
     auth: 'api_key',
-    model: 'claude-sonnet-5-5',
+    model: 'claude-sonnet-4-6',
   },
   azure: { adapter: 'azure', label: 'Azure OpenAI', endpoint: '', protocol: 'azure_v1_responses', auth: 'api_key' },
   gemini: {
@@ -48,12 +48,13 @@ export const providerDefaults: Record<ProviderPreset, PresetDefaults> = {
     endpoint: 'https://generativelanguage.googleapis.com/v1beta',
     protocol: 'gemini',
     auth: 'api_key',
-    model: 'gemini-3.8-flash',
+    model: 'gemini-3.5-flash-lite',
   },
   groq: {
     adapter: 'groq',
     label: 'Groq',
     endpoint: 'https://api.groq.com/openai/v1',
+    model: 'openai/gpt-oss-20b',
     protocol: 'chat_completions',
     auth: 'bearer',
   },
@@ -90,7 +91,7 @@ export function editModelProfile(saved?: StoredProvider, choice: ProviderPreset 
       auth: preset.auth,
       contextTokens: 32768,
       tools: true,
-      vision: ['openai_responses', 'anthropic', 'gemini', 'deepseek', 'openrouter'].includes(choice),
+      vision: ['openai_responses', 'anthropic', 'gemini', 'openrouter'].includes(choice),
     },
   }
 }

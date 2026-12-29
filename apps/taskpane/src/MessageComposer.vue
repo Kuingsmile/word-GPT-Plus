@@ -12,6 +12,7 @@
       @clear-task="clearTask"
       @quick="quick"
       @focus-toolbar="toolbar?.focus()"
+      @focus-input="focus"
     />
     <TaskPicker
       v-if="tasksOpen"
@@ -188,8 +189,7 @@ watch(
 const sendDisabled = computed(
   () =>
     busy.value ||
-    controller.sources.reading ||
-    (controller.sources.images.length > 0 && !controller.transport?.visionSupported) ||
+    !controller.attachmentsReady ||
     !controller.transport ||
     !['persistent', 'memory'].includes(controller.repository.mode) ||
     !input.value.trim() ||

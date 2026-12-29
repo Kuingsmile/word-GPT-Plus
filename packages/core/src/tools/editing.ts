@@ -28,7 +28,7 @@ export const findReplace = defineTool({
   name: 'find_replace',
   kind: 'write',
   description:
-    'Replace all literal occurrences of find with replace in the main document by default. Limit with scope selection or a single targetId, never both. Empty replace deletes matches. matchCase and matchWholeWord default to false.',
+    'Replace all literal occurrences of find with replace in the main document by default. The Word API limits find to 255 characters. Use edit_text for longer matches. Limit with scope selection or a single targetId, never both. Empty replace deletes matches. matchCase and matchWholeWord default to false.',
   inputSchema: FindReplaceSchema,
   execute(input, { port, signal }) {
     return port.apply({ kind: 'find_replace', ...input }, signal)

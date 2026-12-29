@@ -1,4 +1,4 @@
-import type { ImagePart } from '@word-gpt-plus/core'
+import { imageMediaType, type ImagePart } from '@word-gpt-plus/core'
 
 import { readDocx } from './docx-files.ts'
 
@@ -132,16 +132,7 @@ async function pdfText(file: File, signal: AbortSignal) {
 export async function readImage(file: File, signal: AbortSignal): Promise<ImagePart> {
   signal.throwIfAborted()
   const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer())
-  const head = String.fromCharCode(...bytes)
-  const mediaType = head.startsWith('\x89PNG\r\n\x1a\n')
-    ? 'image/png'
-    : head.startsWith('\xff\xd8\xff')
-      ? 'image/jpeg'
-      : head.startsWith('GIF87a') || head.startsWith('GIF89a')
-        ? 'image/gif'
-        : head.startsWith('RIFF') && head.endsWith('WEBP')
-          ? 'image/webp'
-          : undefined
+  const mediaType = imageMediaType(String.fromCharCode(...bytes))
   if (!mediaType) throw new Error('unsupported_image')
   signal.throwIfAborted()
   const data = await new Promise<string>((resolve, reject) => {

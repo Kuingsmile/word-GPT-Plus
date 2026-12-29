@@ -1,5 +1,6 @@
 const names: Record<string, string> = {
   read_document: 'Read Word text and structure',
+  read_images: 'Read inline pictures',
   navigate_source: 'Navigate in Word',
   edit_text: 'Edit Word text',
   inspect_table: 'Inspect a table',

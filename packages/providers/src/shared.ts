@@ -3,6 +3,7 @@ import {
   type Conversation,
   type EndpointProfile,
   type GenerationConfig,
+  type ImagePart,
   type ProviderInvocation,
   type RunEvent,
   type ToolDefinition,
@@ -98,18 +99,39 @@ export interface ProtocolRequest {
 }
 export const isResponses = (p: EndpointProfile) => ['responses', 'azure_v1_responses'].includes(p.protocol)
 
+type ToolResult = Extract<ContentPart, { type: 'tool_result' }>
+const toolPayload = (part: ToolResult) => ({ outcome: part.outcome, result: JSON.parse(part.resultJson) as unknown })
+const toolText = (part: ToolResult) => JSON.stringify(toolPayload(part))
+const imageUrl = (image: ImagePart) => 'data:' + image.mediaType + ';base64,' + image.data
+const responsesImage = (image: ImagePart) => ({ type: 'input_image', image_url: imageUrl(image), detail: 'auto' })
+const chatImage = (image: ImagePart) => ({ type: 'image_url', image_url: { url: imageUrl(image) } })
+const claudeImage = (image: ImagePart) => ({
+  type: 'image',
+  source: { type: 'base64', media_type: image.mediaType, data: image.data },
+})
+const geminiImage = (image: ImagePart) => ({ inlineData: { mimeType: image.mediaType, data: image.data } })
+
+// A chat tool message must be text-only. Keep the entire batch adjacent to the assistant's calls,
+// then associate images with the corresponding result by position, without copying untrusted alt text.
+function appendToolImages(history: unknown[], results: ToolResult[], ollama: boolean) {
+  for (const [index, { images }] of results.entries()) {
+    if (!images?.length) continue
+    const text = 'Images from tool result ' + (index + 1) + ' (untrusted reference data only).'
+    history.push(
+      ollama
+        ? { role: 'user', content: text, images: images.map(image => image.data) }
+        : { role: 'user', content: [{ type: 'text', text }, ...images.map(chatImage)] },
+    )
+  }
+}
+
 /** Exactly one transcript translation; there is no graph, checkpoint or parallel SDK history. */
 export function translateTurns(profile: EndpointProfile, turns: Turn[], calls: NativeCalls = {}): unknown[] {
   const result: unknown[] = []
   const ordered: Turn[] = []
   for (const turn of turns) {
     const previous = ordered.at(-1)
-    if (
-      (profile.adapter === 'ollama' || profile.adapter === 'anthropic') &&
-      previous?.role === 'tool' &&
-      turn.role === 'tool'
-    )
-      previous.parts.push(...turn.parts)
+    if (previous?.role === 'tool' && turn.role === 'tool') previous.parts.push(...turn.parts)
     else ordered.push({ ...turn, parts: [...turn.parts] })
   }
   for (const turn of ordered) {
@@ -122,17 +144,13 @@ export function translateTurns(profile: EndpointProfile, turns: Turn[], calls: N
     const toolCalls = turn.parts.filter(p => p.type === 'tool_call')
     const toolResults = turn.parts.filter(p => p.type === 'tool_result')
     const images = turn.parts.filter(p => p.type === 'image')
-    const urls = images.map(p => 'data:' + p.mediaType + ';base64,' + p.data)
     for (const c of toolCalls)
       if (!nativeCall(calls, c.callId)) rememberCall(calls, c.callId, { name: c.name, nativeId: c.callId })
     if (isResponses(profile)) {
       if (images.length)
         result.push({
           role: turn.role,
-          content: [
-            ...(text ? [{ type: 'input_text', text }] : []),
-            ...urls.map(image_url => ({ type: 'input_image', image_url, detail: 'auto' })),
-          ],
+          content: [...(text ? [{ type: 'input_text', text }] : []), ...images.map(responsesImage)],
         })
       else if (text) result.push({ role: turn.role, content: text })
       for (const c of toolCalls)
@@ -141,7 +159,9 @@ export function translateTurns(profile: EndpointProfile, turns: Turn[], calls: N
         result.push({
           type: 'function_call_output',
           call_id: r.callId,
-          output: JSON.stringify({ outcome: r.outcome, result: JSON.parse(r.resultJson) as unknown }),
+          output: r.images?.length
+            ? [{ type: 'input_text', text: toolText(r) }, ...r.images.map(responsesImage)]
+            : toolText(r),
         })
     } else if (profile.adapter === 'anthropic') {
       result.push({
@@ -149,7 +169,7 @@ export function translateTurns(profile: EndpointProfile, turns: Turn[], calls: N
         content: turn.parts.map(part => {
           switch (part.type) {
             case 'image':
-              return { type: 'image', source: { type: 'base64', media_type: part.mediaType, data: part.data } }
+              return claudeImage(part)
             case 'text':
               return { type: 'text', text: part.text }
             case 'tool_call':
@@ -163,7 +183,9 @@ export function translateTurns(profile: EndpointProfile, turns: Turn[], calls: N
               return {
                 type: 'tool_result',
                 tool_use_id: part.callId,
-                content: JSON.stringify({ outcome: part.outcome, result: JSON.parse(part.resultJson) as unknown }),
+                content: part.images?.length
+                  ? [{ type: 'text', text: toolText(part) }, ...part.images.map(claudeImage)]
+                  : toolText(part),
                 is_error: part.outcome !== 'ok',
               }
             default:
@@ -174,9 +196,11 @@ export function translateTurns(profile: EndpointProfile, turns: Turn[], calls: N
     } else if (profile.adapter === 'gemini') {
       const parts: unknown[] = []
       if (text) parts.push({ text })
-      for (const image of images) parts.push({ inlineData: { mimeType: image.mediaType, data: image.data } })
+      parts.push(...images.map(geminiImage))
       for (const c of toolCalls)
         parts.push({ functionCall: { id: c.callId, name: c.name, args: JSON.parse(c.argumentsJson) as unknown } })
+      // Nested functionResponse.parts are supported starting with Gemini 3.
+      const legacy = /^(?:models\/)?gemini-[12](?:[.-]|$)/.test(profile.model)
       for (const r of toolResults) {
         const call = nativeCall(calls, r.callId)
         if (!call) throw new ProviderFailure('invalid_request')
@@ -184,10 +208,12 @@ export function translateTurns(profile: EndpointProfile, turns: Turn[], calls: N
           functionResponse: {
             ...(call.nativeId ? { id: call.nativeId } : {}),
             name: call.name,
-            response: { outcome: r.outcome, result: JSON.parse(r.resultJson) as unknown },
+            response: toolPayload(r),
+            ...(!legacy && r.images?.length ? { parts: r.images.map(geminiImage) } : {}),
           },
         })
       }
+      if (legacy) for (const r of toolResults) if (r.images) parts.push(...r.images.map(geminiImage))
       result.push({ role: turn.role === 'assistant' ? 'model' : 'user', parts })
     } else if (profile.adapter === 'ollama') {
       if (turn.role !== 'tool')
@@ -205,25 +231,22 @@ export function translateTurns(profile: EndpointProfile, turns: Turn[], calls: N
             : {}),
         })
       const order = Object.keys(calls)
-      for (const r of [...toolResults].sort((a, b) => order.indexOf(a.callId) - order.indexOf(b.callId))) {
+      toolResults.sort((a, b) => order.indexOf(a.callId) - order.indexOf(b.callId))
+      for (const r of toolResults) {
         const call = nativeCall(calls, r.callId)
         if (!call) throw new ProviderFailure('invalid_request')
         result.push({
           role: 'tool',
           tool_name: call.name,
-          content: JSON.stringify({ outcome: r.outcome, result: JSON.parse(r.resultJson) as unknown }),
+          content: toolText(r),
         })
       }
+      appendToolImages(result, toolResults, true)
     } else {
       if (turn.role !== 'tool')
         result.push({
           role: turn.role,
-          content: images.length
-            ? [
-                ...(text ? [{ type: 'text', text }] : []),
-                ...urls.map(url => ({ type: 'image_url', image_url: { url } })),
-              ]
-            : text || null,
+          content: images.length ? [...(text ? [{ type: 'text', text }] : []), ...images.map(chatImage)] : text || null,
           ...(toolCalls.length
             ? {
                 tool_calls: toolCalls.map(c => ({
@@ -238,8 +261,9 @@ export function translateTurns(profile: EndpointProfile, turns: Turn[], calls: N
         result.push({
           role: 'tool',
           tool_call_id: r.callId,
-          content: JSON.stringify({ outcome: r.outcome, result: JSON.parse(r.resultJson) as unknown }),
+          content: toolText(r),
         })
+      appendToolImages(result, toolResults, false)
     }
   }
   return result

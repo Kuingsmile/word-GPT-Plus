@@ -1,5 +1,5 @@
-import type { ContentPart } from './conversations.ts'
-import type { AgentRead, SourcePosition, TableRequest } from './document-context.ts'
+import type { ContentPart, ImagePart } from './conversations.ts'
+import type { AgentRead, ImageRead, PicturePage, SourcePosition, TableRequest } from './document-context.ts'
 import type { WordEdit } from './planning-contracts.ts'
 import type { Cancellation } from './ports.ts'
 
@@ -17,9 +17,11 @@ export type ToolData = Record<string, unknown>
 export interface AgentToolReply {
   result: ToolData
   outcome: ToolOutcome
+  images?: ImagePart[]
 }
 export interface AgentPort {
   read(request: AgentRead, signal: Cancellation): Promise<ToolData>
+  readImages(request: ImageRead, signal: Cancellation): Promise<PicturePage>
   navigate(label: string, signal: Cancellation, position?: SourcePosition): Promise<ToolData>
   inspectTable(request: TableRequest, signal: Cancellation): Promise<ToolData>
   properties(signal: Cancellation): Promise<ToolData>
@@ -29,5 +31,6 @@ export interface AgentPort {
 export interface ToolContext {
   port: AgentPort
   signal: Cancellation
+  visionSupported: boolean
 }
 export const toolResult = (result: ToolData, outcome: ToolOutcome = 'ok'): AgentToolReply => ({ result, outcome })

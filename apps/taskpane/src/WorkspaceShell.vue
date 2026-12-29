@@ -222,7 +222,14 @@ async function reload(): Promise<void> {
 }
 const ui = (source: string, ...values: (string | number)[]) => uiText(currentLanguage.value, source, ...values)
 const { state, heading, description, retry, documentContext } = useOfficeConnection()
-watch(state, () => conversation.setDocumentPort(documentContext()), { flush: 'sync' })
+watch(
+  state,
+  current => {
+    conversation.edits.platform = current.report?.platform ?? 'unknown'
+    conversation.setDocumentPort(documentContext())
+  },
+  { flush: 'sync' },
+)
 
 const tone = computed(() => {
   const status = state.value.status

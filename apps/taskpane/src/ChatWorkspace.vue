@@ -2,7 +2,7 @@
   <section class="chat-view" aria-labelledby="chat-title">
     <h2 id="chat-title" class="sr-only">{{ ui('Conversation') }}</h2>
     <p class="sr-only" role="status" aria-live="polite" aria-atomic="true" data-testid="chat-phase">
-      {{ valueText(view?.phase ?? 'idle') }}
+      {{ phaseText }}
     </p>
     <div
       ref="transcript"
@@ -38,14 +38,17 @@
           v-if="view?.error"
           :key="view.error.correlationId"
           :error="view.error"
-          :retry-available="view.retryAvailable"
+          :retry-available="view.retryAvailable && (controller.selectionOnly || controller.attachmentsReady)"
           :can-edit="!!failedPrompt"
           :busy="running || applying"
           @edit="restorePrompt"
           @retry="act(() => controller.retry())"
           @connection="repairConnection"
         />
-        <div v-else-if="view?.retryAvailable && !running" class="button-row">
+        <div
+          v-else-if="view?.retryAvailable && !running && (controller.selectionOnly || controller.attachmentsReady)"
+          class="button-row"
+        >
           <button type="button" class="btn-sm" @click="act(() => controller.retry())">
             <AppIcon name="retry" :size="14" />{{ ui('Retry generation') }}
           </button>
@@ -67,6 +70,16 @@
       </div>
     </div>
 
+    <ConfirmDialog
+      :open="!!regenerateId"
+      :title="ui('Replace this reply?')"
+      :description="revisionHint"
+      :confirm="ui('Regenerate')"
+      :busy="!canResend"
+      @confirm="regenerate(regenerateId)"
+      @cancel="regenerateId = ''"
+      @focus-fallback="composer?.focus()"
+    />
     <MessageComposer
       ref="composer"
       :controller="controller"
@@ -91,6 +104,7 @@ import { computed, defineAsyncComponent, nextTick, onUnmounted, ref, watch } fro
 
 import AppIcon from './AppIcon.vue'
 import ChatWelcome from './ChatWelcome.vue'
+import ConfirmDialog from './ConfirmDialog.vue'
 import type { ConversationController } from './conversation-controller.ts'
 import ConversationTurn from './ConversationTurn.vue'
 import { agentToolLabel } from './locales/agent.ts'
@@ -122,16 +136,35 @@ const receiptHistory = computed(() => {
   const id = controller.runtime?.conversationId
   return controller.repository.data.operations.filter(r => r.conversationId === id).reverse()
 })
+const editingId = ref('')
 const { transcript, column, followTail, updateFollow, jumpToLatest, followLatest } = useTranscript(
-  () => visible && !showEmptyState.value,
+  () => visible && !showEmptyState.value && !editingId.value,
 )
 
 const composer = ref<InstanceType<typeof MessageComposer>>()
 const workflow = computed(() => composer.value?.workflow ?? 'ask')
 const running = computed(() => controller.running)
+const regenerateId = ref('')
+const canResend = computed(
+  () =>
+    !running.value &&
+    !applying.value &&
+    !!connection.value &&
+    controller.attachmentsReady &&
+    ['persistent', 'memory'].includes(controller.repository.mode) &&
+    (workflow.value === 'ask' || controller.agent.available),
+)
+const revisionHint = computed(() => {
+  const hint = ui('This replaces the reply and all later messages using the current model and attachments.')
+  return workflow.value === 'agent' && controller.context.port
+    ? hint + ' ' + ui('Previous Word edits remain. Agent may edit Word again.')
+    : hint
+})
 let copyTimer: ReturnType<typeof setTimeout> | undefined
 function onSend(): void {
   copyStatus.value = ''
+  editingId.value = ''
+  regenerateId.value = ''
   jumpToLatest()
 }
 watch(
@@ -145,7 +178,37 @@ watch(
   },
 )
 const turns = computed(() => view.value?.conversation.turns.filter(turn => turn.role !== 'tool') ?? [])
+// Announce the phase change once. The disclosure itself shows the live character count.
+const phaseText = computed(() => {
+  const last = turns.value.at(-1)
+  return view.value?.phase === 'streaming' &&
+    last?.reasoning &&
+    !last.parts.some(part => part.type === 'text' && part.text)
+    ? ui('Thinking…')
+    : valueText(view.value?.phase ?? 'idle')
+})
+function submitRevision(work: () => Promise<void>) {
+  if (!canResend.value) return
+  onSend()
+  void act(work)
+  void nextTick(() => {
+    jumpToLatest()
+    composer.value?.focus()
+  })
+}
+function regenerate(id: string) {
+  submitRevision(() => controller.regenerate(id, workflow.value))
+}
 const turnActions = {
+  edit: (id: string) => {
+    editingId.value = id
+  },
+  resend: (id: string, text: string) => submitRevision(() => controller.editAndResend(id, text, workflow.value)),
+  regenerate: (id: string) => {
+    if (turns.value.at(-1)?.id !== id || (workflow.value === 'agent' && controller.context.port))
+      regenerateId.value = id
+    else regenerate(id)
+  },
   branch: (id: string) => act(() => controller.branch(id)),
   navigate: (id: string) => act(() => controller.edits.navigate(id)),
   insert: (edit: Extract<WordEdit, { kind: 'insert_content' }>) => act(() => controller.edits.insert(edit)),
@@ -156,6 +219,12 @@ function turnProps(turn: (typeof turns.value)[number]) {
   return {
     turn,
     outcome,
+    editing: editingId.value === turn.id,
+    canResend: canResend.value && (!editingId.value || editingId.value === turn.id),
+    regeneratable: outcome
+      ? outcome.outcome === 'completed'
+      : view.value?.conversation.turns[turn.sequence - 1]?.role === 'user',
+    revisionHint: revisionHint.value,
     context: contexts.value.get(turn.id),
     toolResults: toolResults.value,
     activity: activity.value,

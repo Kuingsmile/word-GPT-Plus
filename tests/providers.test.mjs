@@ -5,7 +5,7 @@ import { editModelProfile, modelEndpoint } from '../apps/taskpane/src/model-prof
 import { generationPath } from '../packages/core/src/provider-io.ts'
 import { DirectProvider, listModels } from '../packages/providers/src/browser/index.ts'
 import { guardProviderResponse } from '../packages/providers/src/response-guard.ts'
-import { at } from './fixtures.mjs'
+import { at, word, workspace } from './fixtures.mjs'
 
 const originalFetch = globalThis.fetch
 before(() => {
@@ -65,10 +65,10 @@ function invocation(turns = [turn(0, 'user', 'Hi')]) {
     tools: [],
   }
 }
-function setup(t, kind, fetcher, options = {}) {
+function setup(t, kind, fetcher, { model = 'test-model', ...options } = {}) {
   const profile = editModelProfile(undefined, kind.startsWith('azure') ? 'azure' : kind)
   profile.id = 'test'
-  profile.model = 'test-model'
+  profile.model = model
   if (kind === 'compatible_chat') profile.endpoint = 'http://localhost:11434/v1'
   if (kind.startsWith('azure')) {
     profile.endpoint = 'https://example.openai.azure.com'
@@ -125,6 +125,9 @@ function responsesResponse() {
   )
 }
 function anthropicResponse() {
+  return claudeStream({ type: 'text', text: '' }, { type: 'text_delta', text }, 'end_turn')
+}
+function claudeStream(block, delta, stop) {
   return sse(
     [
       {
@@ -139,20 +142,23 @@ function anthropicResponse() {
           usage: { input_tokens: 5, output_tokens: 0 },
         },
       },
-      { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
-      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } },
+      { type: 'content_block_start', index: 0, content_block: block },
+      { type: 'content_block_delta', index: 0, delta },
       { type: 'content_block_stop', index: 0 },
-      { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 2 } },
+      { type: 'message_delta', delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: 2 } },
       { type: 'message_stop' },
     ],
     true,
   )
 }
 function geminiResponse() {
+  return geminiStream([{ text }])
+}
+function geminiStream(parts) {
   return new Response(
     'data: ' +
       JSON.stringify({
-        candidates: [{ index: 0, content: { role: 'model', parts: [{ text }] }, finishReason: 'STOP' }],
+        candidates: [{ index: 0, content: { role: 'model', parts }, finishReason: 'STOP' }],
         usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 2 },
       }) +
       '\n\n',
@@ -160,10 +166,13 @@ function geminiResponse() {
   )
 }
 function ollamaResponse() {
+  return ollamaStream({ role: 'assistant', content: text })
+}
+function ollamaStream(message) {
   return new Response(
     JSON.stringify({
       model: 'test-model',
-      message: { role: 'assistant', content: text },
+      message,
       done: true,
       done_reason: 'stop',
       prompt_eval_count: 5,
@@ -173,7 +182,7 @@ function ollamaResponse() {
   )
 }
 
-for (const [kind, response] of Object.entries({
+const sdkReplies = {
   compatible_chat: chatResponse,
   openai_responses: responsesResponse,
   anthropic: anthropicResponse,
@@ -185,7 +194,8 @@ for (const [kind, response] of Object.entries({
   azure_dated_chat: chatResponse,
   deepseek: chatResponse,
   openrouter: chatResponse,
-})) {
+}
+for (const [kind, response] of Object.entries(sdkReplies)) {
   test('Direct SDK transport validates requests, text, usage and terminal events for ' + kind, async t => {
     const { provider, requests, endpoint } = setup(t, kind, response)
     const events = await Array.fromAsync(provider.stream(invocation(), undefined, 'none'))
@@ -317,44 +327,56 @@ test('A valid response larger than one MiB streams to completion', async t => {
     content.length,
   )
 })
+function toolStream(kind, name, ids = ['call_' + name]) {
+  const id = ids[0]
+  if (kind === 'anthropic')
+    return claudeStream(
+      { type: 'tool_use', id, name, input: {} },
+      { type: 'input_json_delta', partial_json: '{}' },
+      'tool_use',
+    )
+  if (kind === 'gemini')
+    return geminiStream([{ functionCall: { id, name, args: {} }, thoughtSignature: 'opaque-signature' }])
+  if (kind === 'ollama')
+    return ollamaStream({ role: 'assistant', content: '', tool_calls: [{ function: { name, arguments: {} } }] })
+  if (!kind.includes('responses')) {
+    const tool_calls = ids.map((id, index) => ({
+      index,
+      type: 'function',
+      id,
+      function: { name, arguments: '{}' },
+    }))
+    return sse([{ choices: [{ index: 0, delta: { tool_calls }, finish_reason: 'tool_calls' }] }])
+  }
+  const output = ids.map((call_id, i) => ({
+    id: 'fc_' + i,
+    type: 'function_call',
+    call_id,
+    name,
+    arguments: '{}',
+    status: 'completed',
+  }))
+  return sse(
+    [
+      ...output.flatMap((item, output_index) => [
+        {
+          type: 'response.output_item.added',
+          output_index,
+          item: { ...item, arguments: '', status: 'in_progress' },
+        },
+        { type: 'response.function_call_arguments.delta', output_index, delta: '{}' },
+        { type: 'response.output_item.done', output_index, item },
+      ]),
+      { type: 'response.completed', response: { output } },
+    ],
+    true,
+  )
+}
 for (const kind of ['compatible_chat', 'openai_responses']) {
   test(kind + ' streams a batch of 75 tool calls and preserves opaque call IDs', async t => {
     const ids = Array.from({ length: 75 }, (_, index) => 'batch:' + index + '.' + 'x'.repeat(260))
     const name = 'read_document'
-    const { provider } = setup(t, kind, () => {
-      if (kind === 'compatible_chat') {
-        const tool_calls = ids.map((id, index) => ({
-          index,
-          type: 'function',
-          id,
-          function: { name, arguments: '{}' },
-        }))
-        return sse([{ choices: [{ index: 0, delta: { tool_calls }, finish_reason: 'tool_calls' }] }])
-      }
-      const output = ids.map((call_id, i) => ({
-        id: 'fc_' + i,
-        type: 'function_call',
-        call_id,
-        name,
-        arguments: '{}',
-        status: 'completed',
-      }))
-      return sse(
-        [
-          ...output.flatMap((item, output_index) => [
-            {
-              type: 'response.output_item.added',
-              output_index,
-              item: { ...item, arguments: '', status: 'in_progress' },
-            },
-            { type: 'response.function_call_arguments.delta', output_index, delta: '{}' },
-            { type: 'response.output_item.done', output_index, item },
-          ]),
-          { type: 'response.completed', response: { output } },
-        ],
-        true,
-      )
-    })
+    const { provider } = setup(t, kind, () => toolStream(kind, name, ids))
     const request = invocation()
     request.tools = [
       { name, description: 'Read Word', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
@@ -523,9 +545,146 @@ test('Vision is opt-in and encodes native inline image parts for every provider 
   }
 })
 
+const picture = { type: 'image', mediaType: 'image/png', data: 'iVBORw0KGgo=' }
+const pngUrl = 'data:image/png;base64,' + picture.data
+test('A text-only connection rejects nested image results before dispatch', async t => {
+  const { provider, requests } = setup(t, 'compatible_chat', chatResponse)
+  const input = invocation([
+    turn(0, 'user', 'Look'),
+    {
+      ...turn(1, 'assistant', ''),
+      parts: [{ type: 'tool_call', callId: 'native', name: 'read_images', argumentsJson: '{}' }],
+    },
+    {
+      ...turn(2, 'tool', ''),
+      parts: [{ type: 'tool_result', callId: 'native', outcome: 'ok', resultJson: '{}', images: [picture] }],
+    },
+  ])
+  assert.equal((await Array.fromAsync(provider.stream(input))).at(-1).errorCode, 'unsupported')
+  assert.equal(requests.length, 0)
+})
+
+for (const [variant, reply] of Object.entries({ ...sdkReplies, geminiLegacy: geminiResponse })) {
+  test(variant + ' keeps Word image results in the active tool exchange only', async t => {
+    const kind = variant === 'geminiLegacy' ? 'gemini' : variant
+    const tools = ['read_images', 'read_properties']
+    const { provider, requests } = setup(t, kind, () => (tools.length ? toolStream(kind, tools.shift()) : reply()), {
+      model: variant === 'geminiLegacy' ? 'gemini-2.5-flash' : undefined,
+      generation: { capabilities: { ...generation.capabilities, vision: true } },
+    })
+    const { pane, repo } = await workspace(t)
+    pane.context.includeDocument = false
+    pane.setDocumentPort(
+      word({
+        async readImages() {
+          return {
+            total: 1,
+            pictures: [
+              {
+                index: 1,
+                width: 80,
+                height: 60,
+                altTextTitle: 'Confidential diagram',
+                altTextDescription: '',
+                image: picture,
+              },
+            ],
+          }
+        },
+      }),
+    )
+    pane.setTransport({
+      endpointId: 'test',
+      label: variant,
+      toolsSupported: true,
+      visionSupported: true,
+      stream: provider.stream.bind(provider),
+      canContinue: provider.canContinue.bind(provider),
+      release: provider.release.bind(provider),
+    })
+    await pane.send('Inspect diagram', 'agent')
+    assert.equal(pane.chatView.phase, 'completed', JSON.stringify(pane.chatView.outcomes))
+    assert.equal(requests.length, 3)
+    for (const { init } of requests.slice(1)) {
+      assert.equal(init.body.split(picture.data).length, 2)
+      assert.match(init.body, /Confidential diagram/)
+    }
+    const body = JSON.parse(requests[1].init.body)
+    let metadata
+    if (kind.includes('responses')) {
+      const result = body.input.at(-1)
+      assert.equal(result.type, 'function_call_output')
+      assert.equal(result.call_id, 'call_read_images')
+      assert.deepEqual(result.output[1], { type: 'input_image', image_url: pngUrl, detail: 'auto' })
+      metadata = JSON.parse(result.output[0].text)
+    } else if (kind === 'anthropic') {
+      const result = body.messages.at(-1).content[0]
+      assert.equal(result.type, 'tool_result')
+      assert.equal(result.tool_use_id, 'call_read_images')
+      assert.deepEqual(result.content[1], {
+        type: 'image',
+        source: { type: 'base64', media_type: picture.mediaType, data: picture.data },
+      })
+      metadata = JSON.parse(result.content[0].text)
+    } else if (kind === 'gemini') {
+      const parts = body.contents.at(-1).parts
+      const result = parts[0].functionResponse
+      assert.equal(result.name, 'read_images')
+      assert.equal(result.id, 'call_read_images')
+      assert.equal(body.contents.at(-2).parts[0].thoughtSignature, 'opaque-signature')
+      const image = variant === 'geminiLegacy' ? parts[1] : result.parts[0]
+      assert.deepEqual(image.inlineData, { mimeType: picture.mediaType, data: picture.data })
+      metadata = result.response
+    } else {
+      const [result, user] = body.messages.slice(-2)
+      assert.equal(result.role, 'tool')
+      assert.equal(typeof result.content, 'string')
+      assert.equal(user.role, 'user')
+      if (kind === 'ollama') assert.deepEqual(user.images, [picture.data])
+      else {
+        assert.equal(result.tool_call_id, 'call_read_images')
+        assert.deepEqual(user.content[1], { type: 'image_url', image_url: { url: pngUrl } })
+      }
+      metadata = JSON.parse(result.content)
+    }
+    assert.equal(metadata.result.images[0].imageIndex, 1)
+    assert.doesNotMatch(JSON.stringify(metadata), /iVBOR/)
+    await pane.send('Next question', 'ask')
+    assert.equal(requests.length, 4)
+    for (const value of [repo.exportData(), requests[3].init.body])
+      assert.doesNotMatch(value, /iVBOR|Confidential diagram/)
+  })
+}
+
+test('Anthropic marks the exact stable system prefix for caching and omits empty instructions', async t => {
+  const { provider, requests } = setup(t, 'anthropic', anthropicResponse)
+  const input = invocation()
+  const prefix = 'Answer briefly\n\n<document>\nThe "quote"\nNext line\n</document>'
+  for (const instructions of [prefix, '']) {
+    input.conversation.instructions = instructions
+    const events = await Array.fromAsync(provider.stream(input, undefined, 'none'))
+    assert.equal(events.at(-1).type, 'completed')
+  }
+  assert.deepEqual(JSON.parse(requests[0].init.body).system, [
+    { type: 'text', text: prefix, cache_control: { type: 'ephemeral' } },
+  ])
+  assert.ok(!('system' in JSON.parse(requests[1].init.body)))
+})
+
+test('New DeepSeek profiles use Flash with vision off and preserve saved model choices', () => {
+  const profile = editModelProfile(undefined, 'deepseek')
+  const endpoint = modelEndpoint(profile)
+  assert.equal(endpoint.model, 'deepseek-flash')
+  assert.equal(endpoint.baseUrl + generationPath(endpoint), 'https://api.deepseek.com/chat/completions')
+  assert.equal(profile.connection.vision, false)
+
+  const saved = editModelProfile({ ...profile, model: 'deepseek-v4-pro' })
+  assert.equal(modelEndpoint(saved).model, 'deepseek-v4-pro')
+})
+
 test('Model discovery scopes authentication and GET to each validated base URL', async t => {
   const signal = new AbortController().signal
-  for (const kind of ['compatible_chat', 'deepseek', 'openrouter', 'openai_responses']) {
+  for (const kind of ['compatible_chat', 'deepseek', 'openrouter', 'openai_responses', 'groq']) {
     const { endpoint } = setup(t, kind, chatResponse)
     const ids = await listModels(endpoint, token, signal, async (url, init) => {
       assert.equal(url, endpoint.baseUrl + '/models')
@@ -553,6 +712,53 @@ test('Model discovery scopes authentication and GET to each validated base URL',
     ),
     { code: 'auth', status: 401, detail: 'Key [redacted] expired' },
   )
+})
+
+test('Anthropic and Gemini discovery keep credentials in headers, normalize IDs and paginate on the same URL', async t => {
+  for (const kind of ['anthropic', 'gemini']) {
+    const { endpoint } = setup(t, kind, chatResponse)
+    const signal = new AbortController().signal
+    const gemini = kind === 'gemini'
+    const path = endpoint.baseUrl + (gemini ? '/models' : '/v1/models')
+    const urls = []
+    const ids = await listModels(endpoint, token, signal, async (url, init) => {
+      urls.push(url)
+      assert.equal(init.method, 'GET')
+      assert.equal(init.credentials, 'omit')
+      assert.equal(init.redirect, 'error')
+      assert.equal(init.referrerPolicy, 'no-referrer')
+      assert.equal(init.headers.get('authorization'), null)
+      assert.equal(init.headers.get('x-goog-api-key'), gemini ? token : null)
+      assert.equal(init.headers.get('x-api-key'), gemini ? null : token)
+      if (!gemini) {
+        assert.ok(init.headers.get('anthropic-version'))
+        assert.equal(init.headers.get('anthropic-dangerous-direct-browser-access'), 'true')
+      }
+      if (urls.length === 2) return Response.json(gemini ? { models: [{ name: 'models/a' }] } : { data: [{ id: 'a' }] })
+      return Response.json(
+        gemini
+          ? {
+              models: [
+                { name: 'models/b', supportedGenerationMethods: ['generateContent'] },
+                { name: 'models/embed', supportedGenerationMethods: ['embedContent'] },
+                { name: 'models/<bad>' },
+                null,
+              ],
+              nextPageToken: 'opaque&x=1',
+            }
+          : { data: [{ id: 'b' }, { id: 'b' }, { id: ' ' }], has_more: true, last_id: 'opaque&x=1' },
+      )
+    })
+    assert.deepEqual(ids, ['a', 'b'])
+    assert.deepEqual(urls, [path, path + (gemini ? '?pageToken=' : '?after_id=') + 'opaque%26x%3D1'])
+    await assert.rejects(listModels(endpoint, '', signal), { code: 'auth' })
+    await assert.rejects(
+      listModels(endpoint, token, signal, async () =>
+        Response.json({ data: [], nextPageToken: 'same', last_id: 'same', has_more: true }),
+      ),
+      { code: 'protocol' },
+    )
+  }
 })
 
 test('Retry opening a transient connection, stop during backoff, and never retry a broken stream', async t => {

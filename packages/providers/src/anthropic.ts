@@ -44,7 +44,9 @@ export async function* anthropicProtocol(r: ProtocolRequest): AsyncGenerator<Pie
       model: r.profile.model,
       messages: r.history as Anthropic.MessageParam[],
       max_tokens: parameters.max_output_tokens ?? r.config.capabilities.outputTokens,
-      ...(conversation.instructions ? { system: conversation.instructions } : {}),
+      ...(conversation.instructions
+        ? { system: [{ type: 'text', text: conversation.instructions, cache_control: { type: 'ephemeral' } }] }
+        : {}),
       ...(tools.length
         ? {
             tools: tools.map(t => ({

@@ -10,11 +10,12 @@ import {
   organize,
   replaceCell,
 } from './editing.ts'
-import { inspectTable, navigateSource, readComments, readDocument, readProperties } from './reading.ts'
+import { inspectTable, navigateSource, readComments, readDocument, readImages, readProperties } from './reading.ts'
 import { calculator, dateTime } from './utility.ts'
 
 export const agentTools = new ToolRegistry([
   readDocument,
+  readImages,
   navigateSource,
   inspectTable,
   readProperties,

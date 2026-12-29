@@ -1,8 +1,90 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
+import { ProductionStructuralWordPort } from '../packages/office/src/document-context.ts'
+import { readInlinePictures } from '../packages/office/src/document-images.ts'
 import { applyEdit, editTargets } from '../packages/office/src/edit-execution.ts'
 import { watchSelection } from '../packages/office/src/selection.ts'
+
+test('Image batches read just the requested page, honor Word syncs and detect file signatures', async () => {
+  const samples = ['iVBORw0KGgo=', 'data:image/jpg;base64,/9j/AA==', 'R0lGODlh', 'UklGRgAAAABXRUJQ', 'bad!', 'YWJj']
+  let syncs = 0
+  const loaded = []
+  const pictures = samples.map((data, index) => ({
+    width: index + 100,
+    height: 20,
+    altTextTitle: 'Title ' + index,
+    altTextDescription: 'Description ' + index,
+    getBase64ImageSrc() {
+      assert.equal(syncs % 2, 1)
+      loaded.push(index)
+      return {
+        get value() {
+          assert.equal(syncs % 2, 0)
+          return data
+        },
+      }
+    },
+  }))
+  const range = {
+    inlinePictures: {
+      load(fields) {
+        assert.match(fields, /width,height,altTextTitle,altTextDescription/)
+      },
+      items: pictures,
+    },
+  }
+  const sync = async () => {
+    syncs++
+  }
+  const first = await readInlinePictures(range, {}, sync)
+  assert.equal(first.nextStart, 5)
+  assert.equal(first.total, 6)
+  assert.deepEqual(
+    first.pictures.map(p => p.image.mediaType),
+    ['image/png', 'image/jpeg', 'image/gif', 'image/webp'],
+  )
+  assert.equal(first.pictures[1].image.data, '/9j/AA==')
+  assert.equal(first.pictures[2].altTextTitle, 'Title 2')
+  assert.equal(first.pictures[3].width, 103)
+  assert.deepEqual(loaded, [0, 1, 2, 3])
+  const last = await readInlinePictures(range, { start: first.nextStart }, sync)
+  assert.equal(last.pictures[0].index, 5)
+  assert.ok(last.pictures.every(p => p.image === undefined))
+  assert.equal(last.nextStart, undefined)
+  assert.equal(syncs, 4)
+  assert.deepEqual(await readInlinePictures(range, { start: 7 }, sync), { total: 6, pictures: [] })
+  assert.equal(syncs, 5)
+})
+
+test('Inline image queries distinguish selection, document, stale targets and aborted Word batches', async t => {
+  const original = globalThis.Word
+  t.after(() => {
+    globalThis.Word = original
+  })
+  const loads = []
+  const range = name => ({ inlinePictures: { items: [], load: () => loads.push(name) } })
+  const document = { body: range('document'), getSelection: () => range('selection') }
+  const port = new ProductionStructuralWordPort(work => Promise.resolve().then(work))
+  const controller = new AbortController()
+  const { signal } = controller
+  globalThis.Word = {
+    run: work =>
+      work({
+        document,
+        sync: async () => {
+          if (loads.length === 3) controller.abort()
+        },
+      }),
+  }
+  await port.readImages({ scope: 'selection' }, signal)
+  await port.readImages({}, signal)
+  await assert.rejects(port.readImages({ targetId: 'stale' }, signal), { code: 'stale_target' })
+  await assert.rejects(port.readImages({}, signal), { code: 'cancelled' })
+  await assert.rejects(port.readImages({ scope: 'selection' }, signal), { code: 'cancelled' })
+  assert.deepEqual(loads, ['selection', 'document', 'document'])
+  port.dispose()
+})
 
 function wordActions() {
   const writes = []

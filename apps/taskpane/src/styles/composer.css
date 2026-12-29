@@ -107,6 +107,42 @@
   border-radius: var(--radius-sm);
 }
 
+.attachment-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-height: 6rem;
+  overflow-y: auto;
+  margin: 0;
+  padding: 3px;
+  list-style: none;
+}
+
+.attachment-chip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: min(100%, 14rem);
+  padding-inline-start: 6px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  background: var(--subtle);
+}
+
+.attachment-chip img {
+  flex: none;
+  object-fit: cover;
+  border-radius: 4px;
+}
+
+.attachment-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .task-row {
   display: grid;
   gap: 8px;
@@ -312,6 +348,11 @@
 
 .word-result[data-outcome='completed'] {
   color: var(--success);
+  text-wrap: balance;
+}
+
+.undo-hint {
+  color: var(--muted);
 }
 
 .word-result:is([data-outcome='failed'], [data-outcome='unknown']) {

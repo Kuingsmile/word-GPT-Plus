@@ -1,4 +1,10 @@
-import { AgentFailure, AgentRun, type ContextResolver, type ConversationRuntime } from '@word-gpt-plus/core'
+import {
+  AgentFailure,
+  AgentRun,
+  type ContextResolver,
+  type ConversationPrompt,
+  type ConversationRuntime,
+} from '@word-gpt-plus/core'
 
 import type { ConversationController } from './conversation-controller.ts'
 import { documentAgent } from './document-agent.ts'
@@ -31,7 +37,7 @@ export class AgentStore {
     this.releaseTargets()
     this.view = null
   }
-  async send(runtime: ConversationRuntime, text: string, resolve?: ContextResolver, referenceCount = 0) {
+  async send(runtime: ConversationRuntime, prompt: ConversationPrompt, resolve?: ContextResolver, referenceCount = 0) {
     if (!this.available) throw new AgentFailure('unsupported')
     const { context, edits } = this.owner
     const { port } = context
@@ -50,7 +56,7 @@ export class AgentStore {
     })
     this.run = run
     try {
-      await run.start(text, resolve)
+      await run.start(prompt, resolve)
     } finally {
       if (this.run === run) {
         this.run = null

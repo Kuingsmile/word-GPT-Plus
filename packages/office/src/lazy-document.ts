@@ -51,6 +51,9 @@ export function lazyDocument(
     async read(request, signal) {
       return (await acquire(signal)).read(request, signal)
     },
+    async readImages(request, signal) {
+      return (await acquire(signal)).readImages(request, signal)
+    },
     async inspectTable(request, signal) {
       return (await acquire(signal)).inspectTable(request, signal)
     },

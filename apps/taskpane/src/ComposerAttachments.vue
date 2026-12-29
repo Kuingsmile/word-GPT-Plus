@@ -112,6 +112,33 @@
         </button>
       </div>
     </div>
+    <ul
+      v-if="sources.selected.length && tool !== 'sources'"
+      ref="chips"
+      class="attachment-chips"
+      :aria-label="sourceText.title"
+    >
+      <li v-for="(entry, index) in sources.selected" :key="entry.source.id" class="attachment-chip">
+        <img
+          v-if="entry.image"
+          :src="'data:' + entry.image.mediaType + ';base64,' + entry.image.data"
+          alt=""
+          width="22"
+          height="22"
+        />
+        <AppIcon v-else name="document" :size="15" />
+        <span :title="entry.source.title">{{ entry.source.title }}</span>
+        <button
+          type="button"
+          class="icon-button icon-button-sm"
+          :aria-label="sourceText.remove + ' · ' + entry.source.title"
+          :title="sourceText.remove"
+          @click="removeAttachment(entry.source.id, index)"
+        >
+          <AppIcon name="close" :size="14" />
+        </button>
+      </li>
+    </ul>
   </div>
 </template>
 <script setup lang="ts">
@@ -137,7 +164,7 @@ const { controller } = defineProps<{
   busy: boolean
   workflow: Workflow
 }>()
-const emit = defineEmits<{ tasks: []; clearTask: []; focusToolbar: []; quick: [prompt: string] }>()
+const emit = defineEmits<{ tasks: []; clearTask: []; focusToolbar: []; focusInput: []; quick: [prompt: string] }>()
 const tool = defineModel<ComposerTool>('tool', { required: true })
 const context = controller.context
 const sources = controller.sources
@@ -153,6 +180,16 @@ const toolTitle = computed(() => {
 const sourceCount = computed(() => controller.sources.entries.length)
 const sourcesVisited = ref(false)
 const toolTray = ref<HTMLElement>()
+const chips = ref<HTMLUListElement>()
+
+async function removeAttachment(id: string, index: number) {
+  sources.remove(id)
+  await nextTick()
+  const buttons = chips.value?.querySelectorAll('button')
+  const next = buttons?.[index] ?? buttons?.[index - 1]
+  if (next) next.focus()
+  else emit('focusInput')
+}
 
 watch(tool, async name => {
   if (name === 'sources') sourcesVisited.value = true

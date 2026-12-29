@@ -6,7 +6,7 @@ import {
   type ToolData,
   toolResult,
 } from './agent-contracts.ts'
-import type { ConversationRuntime } from './conversation-runtime.ts'
+import type { ConversationPrompt, ConversationRuntime } from './conversation-runtime.ts'
 import type { ContentPart } from './conversations.ts'
 import { ContextFailure, type ContextResolver } from './document-context.ts'
 import { ExecutionFailure } from './edit-execution.ts'
@@ -88,14 +88,14 @@ export class AgentRun {
     if (Array.isArray(args.changes)) for (const change of args.changes) include(change.targetId)
     return [...targets]
   }
-  async start(text: string, resolveContext?: ContextResolver): Promise<void> {
+  async start(prompt: ConversationPrompt, resolveContext?: ContextResolver): Promise<void> {
     if (this.phase !== 'idle') throw new Error('run_active')
     const { signal } = this.cancellation
     const tools = this.registry.definitions(this.options.connected)
     this.phase = 'running'
     this.options.changed?.()
     try {
-      await this.runtime.send(text, tools, resolveContext)
+      await this.runtime.send(prompt, tools, resolveContext)
       while (!signal.aborted && this.runtime.status.phase === 'waiting_tools') {
         const results: ToolResult[] = []
         for (const call of this.runtime.completedCalls()) {
@@ -110,13 +110,23 @@ export class AgentRun {
             // The runtime has already checked the name against this run's advertised tools.
             const tool = this.registry.get(call.name)
             args = this.registry.parse(tool, call.argumentsJson)
-            reply = await tool.execute(args, { port: this.options.port, signal })
+            reply = await tool.execute(args, {
+              port: this.options.port,
+              signal,
+              visionSupported: this.runtime.visionSupported,
+            })
           } catch (error) {
             reply = failureResult(error)
           }
           if (signal.aborted) return
-          const { outcome, result } = reply
-          results.push({ type: 'tool_result', callId: call.callId, outcome, resultJson: JSON.stringify(result) })
+          const { outcome, result, images } = reply
+          results.push({
+            type: 'tool_result',
+            callId: call.callId,
+            outcome,
+            resultJson: JSON.stringify(result),
+            ...(images?.length && outcome === 'ok' && this.runtime.visionSupported ? { images } : {}),
+          })
           this.activity[index] = {
             ...row,
             status: outcome === 'ok' ? 'completed' : outcome,

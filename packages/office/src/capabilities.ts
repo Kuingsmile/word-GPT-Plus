@@ -7,6 +7,14 @@ export function supportsPageNumbers(report: OfficeReport): boolean {
   return report.apiFacts.some(fact => fact.id === 'C32' && fact.available)
 }
 export const primitiveRegistry = [
+  {
+    id: 'C35',
+    label: 'Read inline pictures',
+    set: 'WordApi',
+    minimum: '1.2',
+    core: false,
+    members: ['Range.inlinePictures', 'Body.inlinePictures', 'InlinePicture.getBase64ImageSrc()'],
+  },
   { id: 'C33', label: 'Add comments', set: 'WordApi', minimum: '1.4', core: false, members: ['Range.insertComment()'] },
   {
     id: 'C34',

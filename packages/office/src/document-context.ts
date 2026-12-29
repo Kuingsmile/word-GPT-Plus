@@ -5,6 +5,7 @@ import {
   type EditExecutionPort,
   type EditOptions,
   ExecutionFailure,
+  type ImageRead,
   type SourcePosition,
   type StructuralWordPort,
   type TableRequest,
@@ -12,6 +13,7 @@ import {
 } from '@word-gpt-plus/core'
 
 import { readBlocks, type WordTarget } from './context-reader.ts'
+import { readInlinePictures } from './document-images.ts'
 import { documentComments, documentProperties } from './document-metadata.ts'
 import { applyEdit, editTargets } from './edit-execution.ts'
 import { wordFailure } from './errors.ts'
@@ -68,6 +70,16 @@ export class ProductionStructuralWordPort implements StructuralWordPort, EditExe
   }
   readProperties(signal: Cancellation) {
     return this.query(signal, documentProperties)
+  }
+  readImages(request: ImageRead, signal: Cancellation) {
+    return this.query(signal, (host, sync) => {
+      const range = request.targetId
+        ? this.target(request.targetId).range
+        : request.scope === 'selection'
+          ? host.getSelection()
+          : host.body
+      return readInlinePictures(range, request, sync)
+    })
   }
   readComments(request: AgentRead, signal: Cancellation) {
     return this.query(signal, (host, sync) => documentComments(host, request, sync))

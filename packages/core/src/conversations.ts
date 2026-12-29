@@ -54,6 +54,16 @@ export const ImagePartSchema = z.strictObject({
     .refine(data => data.length % 4 === 0),
 })
 export type ImagePart = z.infer<typeof ImagePartSchema>
+
+/** Detect the image from its first 12 bytes, independent of file names and host-specific format labels. */
+export function imageMediaType(header: string): ImagePart['mediaType'] | undefined {
+  if (header.startsWith('\x89PNG\r\n\x1a\n')) return 'image/png'
+  if (header.startsWith('\xff\xd8\xff')) return 'image/jpeg'
+  if (header.startsWith('GIF87a') || header.startsWith('GIF89a')) return 'image/gif'
+  if (header.startsWith('RIFF') && header.slice(8, 12) === 'WEBP') return 'image/webp'
+  return undefined
+}
+
 export const ContentPartSchema = z.discriminatedUnion('type', [
   ImagePartSchema,
   z.strictObject({ type: z.literal('text'), text: TextSchema }),
@@ -70,6 +80,8 @@ export const ContentPartSchema = z.discriminatedUnion('type', [
     callId: ProviderCallIdSchema,
     outcome: z.enum(['ok', 'denied', 'failed']),
     resultJson: JsonObjectTextSchema,
+    // Live tool evidence is separate from the model-readable metadata and saved summary.
+    images: z.array(ImagePartSchema).min(1).optional(),
   }),
 ])
 export type ContentPart = z.infer<typeof ContentPartSchema>

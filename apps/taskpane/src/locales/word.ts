@@ -20,7 +20,7 @@ export const insertLabels: Record<InsertionMode, string> = {
 }
 
 const messages: Record<ExecutionCode | ContextFailure['code'], [string, string]> = {
-  ok: ['Applied in Word. Use Ctrl+Z to undo.', '已在 Word 中应用。按 Ctrl+Z 可撤销。'],
+  ok: ['Applied in Word.', '已在 Word 中应用。'],
   unchanged: ['No changes needed.', '无需更改。'],
   cancelled: ['Stopped.', '已停止。'],
   permission_denied: ['Word denied access. Check the document permissions.', 'Word 拒绝访问。请检查文档权限。'],

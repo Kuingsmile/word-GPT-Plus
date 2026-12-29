@@ -2,9 +2,10 @@ import { type ContinuityPolicy, generationPath } from '@word-gpt-plus/core'
 
 import { ProductionProvider, type ProviderOptions } from '../adapter.ts'
 import { displayMessage, ProviderFailure, validProviderCredential } from '../shared.ts'
+import { providerHeaders } from './headers.ts'
 
 export { ProviderFailure, validProviderCredential } from '../shared.ts'
-export { listModels } from './models.ts'
+export { listModels, supportsModelDiscovery } from './models.ts'
 export { listOllamaModels, localOllamaOrigin } from './ollama-models.ts'
 
 export interface DirectOptions extends Omit<ProviderOptions, 'fetcher'> {
@@ -28,17 +29,12 @@ export class DirectProvider {
           typeof init.body !== 'string'
         )
           throw new ProviderFailure('forbidden')
-        const headers = new Headers({
-          'Content-Type': 'application/json',
-          Accept: profile.adapter === 'ollama' ? 'application/x-ndjson' : 'text/event-stream',
-        })
-        if (profile.auth === 'bearer') headers.set('Authorization', `Bearer ${this.#credential}`)
-        if (profile.adapter === 'anthropic') {
-          headers.set('x-api-key', this.#credential)
-          headers.set('anthropic-version', '2026-10-21')
-          headers.set('anthropic-dangerous-direct-browser-access', 'true')
-        } else if (profile.auth === 'api_key')
-          headers.set(profile.adapter === 'gemini' ? 'x-goog-api-key' : 'api-key', this.#credential)
+        const headers = providerHeaders(
+          profile,
+          this.#credential,
+          profile.adapter === 'ollama' ? 'application/x-ndjson' : 'text/event-stream',
+        )
+        headers.set('Content-Type', 'application/json')
         return await fetcher(expected, {
           method: 'POST',
           body: init.body,

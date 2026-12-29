@@ -15,6 +15,9 @@ export function documentAgent(port: PaneWordPort | null, apply: AgentPort['apply
     async read(request, signal) {
       return agentReadResult(await word().read(request, signal), labels, referenceCount)
     },
+    readImages(request, signal) {
+      return word().readImages(request, signal)
+    },
     async navigate(label, signal, position) {
       const id = labels.get(label)
       if (!id) throw new ExecutionFailure('stale_target')

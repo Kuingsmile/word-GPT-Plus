@@ -1,7 +1,115 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { audit, button, connect, label, mockChat, openPane, screenshot, send } from './support.mjs'
+import { audit, button, connect, label, mockChat, openPane, openWord, screenshot, send } from './support.mjs'
+
+test('An unavailable Word selection preserves the original replies and the pending edit until a successful resend', async t => {
+  const page = await openWord(t)
+  await connect(page)
+  const requests = await mockChat(page, ['Original answer', 'Later answer', 'Revised answer'])
+  await send(page, 'Original question')
+  await send(page, 'Later question')
+  const edit = button(page, 'Edit & resend').first()
+  const editor = label(page, 'Edit message')
+  await edit.click()
+  await editor.fill('Pending correction')
+  await page.evaluate(() => {
+    globalThis.wordTest.failRead = 'AccessDenied'
+  })
+  await button(page, 'Resend').click()
+  await page.getByTestId('chat-error').waitFor()
+  assert.equal(requests.length, 2)
+  assert.deepEqual(await page.locator('.turn .markdown').allInnerTexts(), ['Original answer', 'Later answer'])
+  await label(page, 'Include current document').uncheck()
+  await edit.click()
+  assert.equal(await editor.inputValue(), 'Pending correction')
+  await editor.press('Meta+Enter')
+  await page.getByText('Revised answer', { exact: true }).waitFor()
+  assert.equal(requests.length, 3)
+  assert.equal(requests.at(-1).messages.at(-1).content, 'Pending correction')
+  assert.equal(await page.locator('.turn').count(), 2)
+})
+
+test('Edit & resend and Regenerate replace the current chat tail, preserve drafts and use current Word context', async t => {
+  const page = await openWord(t)
+  await connect(page)
+  const requests = await mockChat(page, [
+    'First answer',
+    'Later answer',
+    'Edited answer',
+    'Fresh reply',
+    'Final reply',
+    'Earlier reply',
+  ])
+  await send(page, 'First question')
+  await send(page, 'Later question')
+  await label(page, 'Message').fill('Unsent follow-up')
+  const edit = button(page, 'Edit & resend').first()
+  const editor = label(page, 'Edit message')
+  await edit.press('Enter')
+  assert.equal(await editor.inputValue(), 'First question')
+  assert.ok(await editor.evaluate(el => el === globalThis.document.activeElement))
+  await editor.fill('  ')
+  assert.ok(await button(page, 'Resend').isDisabled())
+  await editor.press('Escape')
+  assert.ok(await edit.evaluate(el => el === globalThis.document.activeElement))
+  assert.equal(requests.length, 2)
+  await edit.click()
+  await editor.fill('Rewritten question')
+  await page.setViewportSize({ width: 320, height: 660 })
+  await screenshot(page, 'edit-message')
+  assert.ok(
+    await editor.evaluate(el => {
+      const pane = el.closest('.chat-scroll').getBoundingClientRect()
+      const rect = el.getBoundingClientRect()
+      return rect.top >= pane.top && rect.bottom <= pane.bottom
+    }),
+    'Resizing the pane should leave the active editor in view',
+  )
+  await audit(page)
+  await editor.press('Control+Enter')
+  await page.getByText('Edited answer', { exact: true }).waitFor()
+  assert.equal(await page.locator('.turn').count(), 2)
+  assert.equal(await label(page, 'Message').inputValue(), 'Unsent follow-up')
+  assert.doesNotMatch(JSON.stringify(requests[2]), /First question|First answer|Later question|Later answer|Unsent/)
+  await page.evaluate(() => {
+    globalThis.wordTest.text = 'Revised document'
+    globalThis.wordTest.selection = [0, 0]
+  })
+  await button(page, 'Regenerate').click()
+  await page.getByText('Fresh reply', { exact: true }).waitFor()
+  assert.deepEqual(
+    requests[3].messages.map(m => m.role),
+    ['system', 'user'],
+  )
+  assert.match(requests[3].messages[0].content, /<document>\nRevised document\n<\/document>/)
+  assert.equal(requests[3].messages[1].content, 'Rewritten question')
+  assert.equal(await label(page, 'Message').inputValue(), 'Unsent follow-up')
+  await send(page, 'One more')
+  await button(page, 'Regenerate').first().click()
+  const dialog = page.getByRole('dialog')
+  await dialog.waitFor()
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  assert.equal(requests.length, 5)
+  await button(page, 'Regenerate').first().click()
+  await button(dialog, 'Regenerate').click()
+  await page.getByText('Earlier reply', { exact: true }).waitFor()
+  assert.equal(await page.locator('.turn').count(), 2)
+  await button(page, 'New chat').click()
+  await button(page, 'Chat history').click()
+  await page.locator('.history-item').click()
+  await page.getByText('Earlier reply', { exact: true }).waitFor()
+  assert.equal(await page.locator('.bubble').innerText(), 'Rewritten question')
+  assert.equal(await page.locator('.turn').count(), 2)
+  assert.equal(requests.length, 6)
+  await screenshot(page, 'regenerated')
+  const placement = await button(page, 'Insertion options').boundingBox()
+  const insert = await page.locator('.insert-reply').boundingBox()
+  assert.equal(placement.y, insert.y, 'The placement button and menu should share a row')
+  assert.equal((await button(page, 'Regenerate').boundingBox()).y, insert.y)
+  await audit(page)
+})
 
 test('The pane stays usable at Word sidebar widths', async t => {
   const page = await openPane(t)

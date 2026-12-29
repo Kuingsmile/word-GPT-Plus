@@ -12,6 +12,7 @@ import {
   type TrackingNotice,
   type WordEdit,
 } from '@word-gpt-plus/core'
+import type { HostPlatform } from '@word-gpt-plus/office'
 
 import type { ConversationController } from './conversation-controller.ts'
 import { newId, type PaneWordPort } from './document-pipeline.ts'
@@ -23,6 +24,13 @@ export class EditExecution {
   private cancellation: AbortController | null = null
   private agentWriting = false
   receipt: DirectReceipt | null = null
+  platform: HostPlatform = 'unknown'
+  get undoShortcut() {
+    const mac =
+      this.platform === 'mac' ||
+      (this.platform !== 'windows' && /Mac|iPad|iPhone/.test(globalThis.navigator?.platform ?? ''))
+    return mac ? '⌘Z' : 'Ctrl+Z'
+  }
   trackingNotice: TrackingNotice | null = null
   outline: StructuralSnapshot | null = null
   constructor(private readonly owner: Owner) {}

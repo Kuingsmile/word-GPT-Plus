@@ -2,7 +2,187 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { conversationTitle } from '../packages/core/src/conversation-history.ts'
-import { answer, messages, transport, workspace } from './fixtures.mjs'
+import { ContextFailure } from '../packages/core/src/document-context.ts'
+import { answer, messages, transport, word, workspace } from './fixtures.mjs'
+
+test('Edit and regenerate keep the chat and earlier messages, prune discarded state, and resolve current context', async t => {
+  const { pane, repo } = await workspace(t)
+  const released = []
+  const model = transport(
+    answer('First answer'),
+    [{ type: 'reasoning_delta', text: 'Old thinking' }, ...answer('Discarded answer')],
+    answer('Later'),
+    [{ type: 'provider_state', stateId: 'state_edited' }, ...answer('Edited answer')],
+    answer('Regenerated'),
+    answer('Reopened'),
+  )
+  model.release = id => released.push(id)
+  pane.setTransport(model)
+  await pane.send('One', 'ask')
+  pane.sources.paste('Old', 'Earlier evidence')
+  await pane.send('Two', 'ask')
+  await pane.send('Three', 'ask')
+  const original = pane.runtime.archive()
+  const [first, reply, second] = original.conversation.turns
+  pane.sources.clear()
+  pane.session.setMessage('Unsent draft')
+  await pane.editAndResend(second.id, 'Two edited')
+  assert.deepEqual(messages(model.calls[3]), ['One', 'First answer', 'Two edited'])
+  const edited = pane.runtime.archive()
+  assert.equal(edited.id, original.id)
+  assert.deepEqual(edited.conversation.turns.slice(0, 2), [first, reply])
+  assert.equal(edited.conversation.turns[2].id, second.id)
+  assert.deepEqual(
+    edited.conversation.turns.map(turn => turn.sequence),
+    [0, 1, 2, 3],
+  )
+  assert.deepEqual(
+    edited.outcomes.map(o => o.requestTurnId),
+    [first.id, second.id],
+  )
+  assert.equal(pane.chatView.contexts.length, 0)
+  assert.doesNotMatch(JSON.stringify(pane.chatView), /Discarded answer|Old thinking|Earlier evidence|Three/)
+  pane.sources.paste('Fresh', 'New reference')
+  pane.setDocumentPort(word())
+  await pane.regenerate(edited.conversation.turns[3].id)
+  assert.deepEqual(released, ['state_edited'])
+  assert.equal(model.calls[4].stateId, undefined)
+  assert.deepEqual(messages(model.calls[4]), [
+    'One',
+    'First answer',
+    'Two edited',
+    'Current selection\nConclusion.\n\n[S1] Fresh\nNew reference',
+  ])
+  assert.match(model.calls[4].conversation.instructions, /Opening paragraph/)
+  assert.equal(pane.chatView.contexts[0].assistantTurnId, pane.chatView.conversation.turns[3].id)
+  assert.equal(pane.session.message, 'Unsent draft')
+  assert.equal(repo.data.conversations.length, 1)
+  assert.doesNotMatch(repo.exportData(), /Discarded answer|Edited answer|Earlier evidence|New reference|Three/)
+  await pane.newChat()
+  await pane.reopen(original.id)
+  assert.equal(pane.chatView.conversation.turns[3].parts[0].text, 'Regenerated')
+  await pane.regenerate(reply.id)
+  assert.equal(pane.chatView.conversation.turns.length, 2)
+  assert.equal(pane.chatView.outcomes.length, 1)
+  assert.doesNotMatch(repo.exportData(), /Two edited|Regenerated/)
+})
+
+test('Revisions require a valid idle prompt and preserve renamed titles, retry and cancellation', async t => {
+  const { pane, repo } = await workspace(t)
+  const ready = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  const model = transport(
+    answer('Original'),
+    answer('Updated'),
+    async function* () {
+      ready.resolve()
+      await release.promise
+      yield* answer('Late reply')
+    },
+    answer('New answer'),
+  )
+  pane.setTransport(model)
+  await pane.send('Old title', 'ask')
+  const [user, answerTurn] = pane.chatView.conversation.turns
+  const before = pane.runtime.archive()
+  await assert.rejects(pane.editAndResend(user.id, '  '), /invalid_request/)
+  await assert.rejects(pane.editAndResend(answerTurn.id, 'Wrong role'), /history_not_found/)
+  await assert.rejects(pane.regenerate(user.id), /history_not_found/)
+  await assert.rejects(pane.regenerate('missing'), /history_not_found/)
+  assert.deepEqual(pane.runtime.archive(), before)
+  await pane.editAndResend(user.id, 'New title')
+  assert.equal(pane.chatView.conversation.title, 'New title')
+  await pane.rename(before.id, 'Manual title')
+  const work = pane.editAndResend(user.id, 'Edited prompt')
+  await ready.promise
+  await assert.rejects(pane.editAndResend(user.id, 'Too early'), /run_active/)
+  await assert.rejects(pane.regenerate(answerTurn.id), /run_active/)
+  pane.stop()
+  release.resolve()
+  await work
+  assert.equal(pane.chatView.phase, 'cancelled')
+  await pane.retry()
+  assert.equal(pane.chatView.conversation.title, 'Manual title')
+  assert.deepEqual(messages(model.calls.at(-1)), ['Edited prompt'])
+  assert.doesNotMatch(repo.exportData(), /Old title|New title|Late reply/)
+})
+
+test('Context errors or cancellation before a revision is dispatched preserve the previous transcript and evidence', async t => {
+  const { pane, repo } = await workspace(t)
+  const model = transport(
+    [{ type: 'reasoning_delta', text: 'Earlier reasoning' }, ...answer('First reply')],
+    answer('Later reply'),
+  )
+  pane.setTransport(model)
+  pane.sources.paste('Source', 'Original evidence')
+  await pane.send('First', 'ask')
+  await pane.send('Later', 'ask')
+  const previous = pane.runtime.archive()
+  const [user, reply] = previous.conversation.turns
+  pane.setDocumentPort(
+    word({
+      async readContext() {
+        throw new ContextFailure('context_unavailable')
+      },
+    }),
+  )
+  await pane.regenerate(reply.id)
+  assert.equal(pane.chatView.error.code, 'context_unavailable')
+  assert.equal(pane.chatView.retryAvailable, false)
+  assert.deepEqual(pane.runtime.archive(), previous)
+  const started = Promise.withResolvers()
+  const resume = Promise.withResolvers()
+  pane.setDocumentPort(
+    word({
+      readContext() {
+        started.resolve()
+        return resume.promise
+      },
+    }),
+  )
+  const pending = pane.editAndResend(user.id, 'New prompt')
+  await started.promise
+  await pane.flush()
+  assert.deepEqual(repo.data.conversations[0], previous)
+  pane.stop()
+  resume.resolve({ body: 'Late document', selection: '' })
+  await pending
+  assert.deepEqual(pane.runtime.archive(), previous)
+  assert.equal(pane.chatView.conversation.turns[1].reasoning, 'Earlier reasoning')
+  assert.equal(pane.chatView.contexts.length, 2)
+  assert.equal(model.calls.length, 2)
+})
+
+test('A regenerated Agent answer starts from the original prompt without replaying any Word calls or losing receipts', async t => {
+  const { pane, repo } = await workspace(t)
+  const host = word()
+  pane.setDocumentPort(host)
+  const model = transport(
+    [
+      {
+        type: 'tool_call_delta',
+        name: 'insert_content',
+        callId: 'insert',
+        argumentsDelta: '{"text":"Inserted","mode":"end"}',
+      },
+      { type: 'completed', finishReason: 'tool_calls' },
+    ],
+    answer('Done'),
+    answer('Fresh answer'),
+  )
+  pane.setTransport(model)
+  await pane.send('Insert once', 'agent')
+  const answerId = pane.chatView.conversation.turns.at(-1).id
+  assert.equal(host.writes.length, 1)
+  await pane.regenerate(answerId, 'agent')
+  assert.ok(model.calls[2].tools.length)
+  assert.equal(model.calls[2].conversation.turns.length, 1)
+  assert.equal(model.calls[2].conversation.turns[0].parts[0].text, 'Insert once')
+  assert.equal(host.writes.length, 1)
+  assert.equal(repo.data.operations.length, 1)
+  assert.equal(repo.data.conversations[0].conversation.turns.length, 2)
+  assert.equal(pane.agent.view.activity.length, 0)
+})
 
 test('New chat is lazy, titles work in Chinese and reopening does not repeat an action', async t => {
   const { pane, repo } = await workspace(t)

@@ -122,7 +122,10 @@ export class ProductionProvider {
       if (
         (invocation.tools.length && !caps.tools) ||
         (invocation.responseSchema && !caps.structuredOutput) ||
-        (!caps.vision && invocation.conversation.turns.some(turn => turn.parts.some(p => p.type === 'image')))
+        (!caps.vision &&
+          invocation.conversation.turns.some(turn =>
+            turn.parts.some(p => p.type === 'image' || (p.type === 'tool_result' && p.images?.length)),
+          ))
       )
         throw new ProviderFailure('unsupported')
       if (

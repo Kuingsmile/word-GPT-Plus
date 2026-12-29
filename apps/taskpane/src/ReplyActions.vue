@@ -10,26 +10,28 @@
     <AppIcon name="download" :size="15" />
   </button>
   <template v-if="connected">
-    <button
-      v-if="preference !== 'none'"
-      type="button"
-      class="insert-reply btn-sm"
-      :title="ui(positions[preference]) + ' · ' + ui(markdown ? 'Format as Markdown' : 'Plain text')"
-      :disabled="busy"
-      @click="insert(preference)"
-    >
-      <AppIcon name="insertPrompt" :size="14" /> {{ ui(insertLabels[preference]) }}
-    </button>
-    <button
-      type="button"
-      class="icon-button icon-button-sm"
-      :aria-expanded="open"
-      :aria-label="ui('Insertion options')"
-      :title="ui('Insertion options')"
-      @click="open = !open"
-    >
-      <AppIcon name="chevronDown" :size="15" />
-    </button>
+    <span class="reply-placement">
+      <button
+        v-if="preference !== 'none'"
+        type="button"
+        class="insert-reply btn-sm"
+        :title="ui(positions[preference]) + ' · ' + ui(markdown ? 'Format as Markdown' : 'Plain text')"
+        :disabled="busy"
+        @click="insert(preference)"
+      >
+        <AppIcon name="insertPrompt" :size="14" /> {{ ui(insertLabels[preference]) }}
+      </button>
+      <button
+        type="button"
+        class="icon-button icon-button-sm"
+        :aria-expanded="open"
+        :aria-label="ui('Insertion options')"
+        :title="ui('Insertion options')"
+        @click="open = !open"
+      >
+        <AppIcon name="chevronDown" :size="15" />
+      </button>
+    </span>
     <div v-if="open" class="insertion-options" role="group" :aria-label="ui('Insertion options')">
       <label
         ><input v-model="markdown" type="checkbox" /> {{ ui('Format as Markdown') }}

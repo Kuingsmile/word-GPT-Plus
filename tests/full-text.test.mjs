@@ -87,7 +87,7 @@ test('A whitespace selection is distinct from an empty cursor for formatting req
   )
   await pane.send('Explain the selected spacing', 'ask')
   assert.equal(messages(model.calls[0]).at(-1), 'Current selection\n\r\n\t')
-  assert.ok(model.calls[0].conversation.instructions.includes(JSON.stringify('Intro\r\n\tEnd')))
+  assert.ok(model.calls[0].conversation.instructions.endsWith('<document>\nIntro\r\n\tEnd\n</document>'))
 })
 
 test('An empty document allows chat and a read failure reports the Office code without contacting a provider', async t => {

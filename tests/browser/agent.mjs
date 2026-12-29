@@ -171,6 +171,76 @@ async function completed(page) {
   await button(page, 'Copy response').waitFor()
 }
 
+test('Agent reads inline pictures from tracked targets, selection and body without splitting a mixed tool batch', async t => {
+  const page = await openWord(t)
+  await connect(page)
+  await button(page, 'Connection').click()
+  await page.getByText('Model options', { exact: true }).click()
+  await label(page, 'This model supports images (vision)').check()
+  await button(page, 'Save and use model').click()
+  await label(page, 'Include current document').uncheck()
+  await button(page, 'Agent').click()
+  await page.evaluate(() => {
+    globalThis.wordTest.text = 'First\uFFFC\rSecond\uFFFC'
+    globalThis.wordTest.selection = [5, 6]
+  })
+  const requests = await mockChat(page, [
+    batch(['read_document']),
+    payload => batch(['read_images', { targetId: last(payload).blocks[1].targetId }], ['read_properties']),
+    batch(['read_images', { scope: 'selection' }, 'selected']),
+    batch(['read_images', { scope: 'document', limit: 1 }, 'body']),
+    'A pair of diagrams.',
+    'New answer.',
+  ])
+  await send(page, 'Describe the diagrams')
+  await completed(page)
+  const [pictures, properties, user] = requests[2].messages.slice(-3)
+  assert.deepEqual([pictures.role, properties.role, user.role], ['tool', 'tool', 'user'])
+  assert.equal(pictures.tool_call_id, 'agent_read_images')
+  assert.equal(properties.tool_call_id, 'agent_read_properties')
+  assert.doesNotMatch(pictures.content, /iVBOR/)
+  const target = JSON.parse(pictures.content).result
+  assert.equal(target.scope, 'target')
+  assert.equal(target.images[0].altTextTitle, 'Diagram 13')
+  assert.equal(target.images[0].width, 128)
+  assert.match(user.content[1].image_url.url, /^data:image\/png;base64,iVBOR/)
+  assert.equal(last(requests[3]).scope, 'selection')
+  assert.equal(last(requests[3]).images[0].altTextTitle, 'Diagram 5')
+  assert.equal(last(requests[4]).total, 2)
+  assert.equal(last(requests[4]).nextStart, 2)
+  assert.deepEqual(await page.evaluate(() => globalThis.wordTest.imageReads.map(r => r.offset)), [13, 5, 5])
+  assert.deepEqual(
+    await page.locator('[data-tool="read_images"] summary').allTextContents(),
+    Array(3).fill('Read inline pictures'),
+  )
+  await button(page, 'Regenerate').click()
+  const dialog = page.getByRole('dialog')
+  assert.match(await dialog.innerText(), /Previous Word edits remain. Agent may edit Word again./)
+  await button(dialog, 'Regenerate').click()
+  await page.getByText('New answer.', { exact: true }).waitFor()
+  assert.doesNotMatch(JSON.stringify(requests[5].messages), /iVBOR|confidential diagram|A pair of diagrams/)
+  assert.equal(await page.locator('.tool-record').count(), 0)
+  await audit(page)
+})
+
+test('Text-only Agent explains how to enable vision before reading any pictures in either language', async t => {
+  const page = await openWord(t)
+  await page.evaluate(() => {
+    globalThis.wordTest.text = 'Private\uFFFC'
+  })
+  const requests = await start(page, [batch(['read_images']), 'Unable to inspect pictures.'], false)
+  await completed(page)
+  assert.deepEqual(await page.evaluate(() => globalThis.wordTest.imageReads), [])
+  assert.equal(last(requests[1]).code, 'vision_disabled')
+  const record = page.locator('[data-tool="read_images"][data-state="denied"] summary')
+  assert.match(await record.innerText(), /Enable vision in Connection settings/)
+  await button(page, 'Preferences').click()
+  await label(page, 'Display language').selectOption('zh-cn')
+  await button(page, '返回对话').click()
+  assert.match(await record.innerText(), /请在“连接”设置中为支持图片的模型启用视觉功能/)
+  await audit(page)
+})
+
 test('Agent reads any Word story and can navigate to a previous result without a scope or automatic attachment', async t => {
   const page = await openWord(t)
   await page.evaluate(() => {
@@ -197,7 +267,11 @@ test('Agent reads any Word story and can navigate to a previous result without a
     false,
   )
   await completed(page)
-  assert.equal(requests[0].tools.length, 16)
+  assert.equal(requests[0].tools.length, 17)
+  assert.match(
+    requests[0].tools.find(tool => tool.function.name === 'find_replace').function.description,
+    /find to 255 characters.*edit_text/,
+  )
   assert.doesNotMatch(JSON.stringify(requests[0].messages), /Ship on Monday/)
   assert.deepEqual(
     results(requests[1]).map(r => r.blocks[0].text),
@@ -306,6 +380,7 @@ test('Agent can format many paragraphs, build a native list and navigate heading
       .map(r => r.count ?? r.label),
     [1, 4, 'S620'],
   )
+  assert.match(await page.getByTestId('edit-receipt').innerText(), /Updated 4 places\s*· Press Ctrl\+Z in Word to undo/)
   const state = await page.evaluate(() => ({
     style: globalThis.wordTest.paragraph(0).styleBuiltIn,
     indent: globalThis.wordTest.paragraph(0).leftIndent,
@@ -439,6 +514,26 @@ test('A failed tool does not disable later calls or require recovery controls', 
   )
   assert.equal(last(requests[2]).outcome, 'completed')
   assert.equal(await page.evaluate(() => globalThis.wordTest.text), 'Ship on Monday.Done!')
+})
+
+test('Truncated gateway arguments leave previous tool records usable and never reach Word', async t => {
+  const page = await openWord(t)
+  const requests = await start(page, [
+    batch(['calculate', { expression: '6 * 7' }]),
+    { tools: [{ id: 'broken', name: 'insert_content', argumentsJson: '{"text":"incomplete' }] },
+    'Back in chat.',
+  ])
+  await page.getByTestId('chat-error').waitFor()
+  const record = page.locator('[data-tool="calculate"]')
+  await record.locator('summary').press('Enter')
+  assert.match(await record.innerText(), /42/)
+  assert.equal(await page.locator('[data-tool="insert_content"]').count(), 0)
+  assert.deepEqual(await page.evaluate(() => globalThis.wordTest.writes), [])
+  await button(page, 'Ask').click()
+  await send(page, 'Continue safely')
+  assert.equal(requests.length, 3)
+  assert.doesNotMatch(JSON.stringify(requests[2].messages), /incomplete|calculate/)
+  await page.getByText('Back in chat.', { exact: true }).waitFor()
 })
 
 test('An Agent without Word offers utility tools and shows their results', async t => {

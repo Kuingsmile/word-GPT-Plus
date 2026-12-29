@@ -28,5 +28,10 @@ export function historyCall(part: Call, turnId: string, index: number): Call {
   return { ...part, callId: turnId + '_' + index, argumentsJson: summary(part.argumentsJson) }
 }
 export function historyResult(part: Result, turnId: string, index: number): Result {
-  return { ...part, callId: turnId + '_' + index, resultJson: summary(part.resultJson) }
+  return {
+    type: 'tool_result',
+    callId: turnId + '_' + index,
+    outcome: part.outcome,
+    resultJson: summary(part.resultJson),
+  }
 }

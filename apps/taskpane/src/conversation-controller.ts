@@ -1,5 +1,7 @@
 import {
   ContextFailure,
+  type ContextResolver,
+  type ConversationPrompt,
   type ConversationTransport,
   ExecutionFailure,
   type LibraryRecipe,
@@ -167,16 +169,37 @@ export class ConversationController {
     if (!this.canDelete(id)) throw new Error('run_active')
     await this.repository.deleteConversation(id)
   }
-  private resolveRequest() {
-    return this.selectionOnly
-      ? selectionResolver(this.context.port)
-      : documentResolver(this.context.attachment, this.sources)
+  get attachmentsReady() {
+    return !this.sources.reading && (!this.sources.images.length || !!this.transport?.visionSupported)
   }
-  async send(text: string, workflow: Workflow, selectionOnly = false) {
-    if (this.running || this.edits.applying) throw new Error('run_active')
+  private resolveRequest(selectionOnly: boolean): ContextResolver | undefined {
+    if (selectionOnly) return selectionResolver(this.context.port)
+    if (!this.attachmentsReady) throw new ExecutionFailure(this.sources.reading ? 'busy' : 'unsupported')
+    const resolve = documentResolver(this.context.attachment, this.sources)
+    if (!resolve || !this.sources.images.length) return resolve
+    return async input => {
+      const context = await resolve(input)
+      if (!input.signal.aborted && context.images?.length) this.sources.consumeImages(context.images)
+      return context
+    }
+  }
+  send(text: string, workflow: Workflow, selectionOnly = false) {
+    return this.submit(text, workflow, selectionOnly)
+  }
+  editAndResend(userTurnId: string, text: string, workflow: Workflow = this.repository.settings.workflow) {
+    return this.submit({ userTurnId, text }, workflow)
+  }
+  regenerate(assistantTurnId: string, workflow: Workflow = this.repository.settings.workflow) {
+    return this.submit({ assistantTurnId }, workflow)
+  }
+  private async submit(prompt: ConversationPrompt, workflow: Workflow, selectionOnly = false) {
+    if (this.running || this.edits.applying || this.session.initializing) throw new Error('run_active')
     if (!this.transport) throw new Error('setup_required')
+    if (typeof prompt !== 'string' && !this.runtime) throw new Error('history_not_found')
+    const resolve = this.resolveRequest(selectionOnly)
+    const referenceCount = selectionOnly ? 0 : this.sources.resolve().length
     const recipe = selectionOnly || this.tasks.current?.task.style ? null : this.tasks.pin()
-    await this.session.prepare()
+    if (!this.runtime) await this.session.prepare()
     if (this.disposed) throw new ContextFailure('cancelled')
     const runtime = this.runtime!
     this.pinnedRecipe = recipe
@@ -184,18 +207,16 @@ export class ConversationController {
     this.message = ''
     this.edits.receipt = null
     runtime.setInstructions(requestInstructions(workflow, this.repository.settings, recipe))
-    const resolve = this.resolveRequest()
-    if (workflow === 'agent')
-      await this.agent.send(runtime, text, resolve, selectionOnly ? 0 : this.sources.resolve().length)
+    if (workflow === 'agent') await this.agent.send(runtime, prompt, resolve, referenceCount)
     else {
       this.agent.reset()
-      await runtime.send(text, [], resolve)
+      await runtime.send(prompt, [], resolve)
     }
     await this.flush()
   }
   async retry() {
     if (this.running || this.edits.applying) throw new Error('run_active')
-    await this.runtime?.retry(this.resolveRequest() ?? null)
+    await this.runtime?.retry(this.resolveRequest(this.selectionOnly) ?? null)
     await this.flush()
   }
   stop(): void {

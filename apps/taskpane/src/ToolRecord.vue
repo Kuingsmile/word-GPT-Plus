@@ -40,7 +40,7 @@ import type { ActivityTarget, AgentActivity, ContentPart } from '@word-gpt-plus/
 import { computed, ref, useId } from 'vue'
 
 import AppIcon from './AppIcon.vue'
-import { describeTool, toolProgress } from './locales/tool-record.ts'
+import { describeTool, readToolObject, toolProgress } from './locales/tool-record.ts'
 import { useUiLanguage } from './ui-language.ts'
 
 const { call, result, activity, pending } = defineProps<{
@@ -66,8 +66,8 @@ const state = computed(
 const index = ref(0)
 const targets = computed(() => activity?.targets ?? [])
 const target = computed(() => targets.value[index.value])
-const args = computed(() => JSON.parse(call.argumentsJson) as Record<string, unknown>)
-const data = computed(() => (result ? (JSON.parse(result.resultJson) as Record<string, unknown>) : undefined))
+const args = computed(() => readToolObject(call.argumentsJson))
+const data = computed(() => (result ? readToolObject(result.resultJson) : undefined))
 const title = computed(() =>
   toolProgress(language.value, call.name, state.value, targets.value, args.value, data.value),
 )

@@ -3,15 +3,52 @@
     <span class="sr-only">{{
       turn.role === 'user' ? ui('You') : turn.role === 'assistant' ? ui('Assistant') : ui('Tool record')
     }}</span>
-    <div :class="turn.role === 'user' ? 'bubble' : 'assistant-body'">
+    <form v-if="editing" class="turn-editor" @submit.prevent="resend" @keydown.esc="cancelEdit">
+      <textarea
+        ref="editor"
+        v-model="draft"
+        :aria-label="ui('Edit message')"
+        :aria-describedby="editHint"
+        rows="4"
+        @keydown="editKey"
+      />
+      <p :id="editHint" class="fine">{{ revisionHint }}</p>
+      <div class="button-row button-row-end">
+        <button type="button" class="btn-sm" @click="cancelEdit">{{ ui('Cancel') }}</button>
+        <button
+          type="submit"
+          class="btn-sm btn-primary"
+          aria-keyshortcuts="Control+Enter Meta+Enter"
+          :disabled="!canResend || !draft.trim()"
+        >
+          {{ ui('Resend') }}
+        </button>
+      </div>
+    </form>
+    <div v-else-if="turn.role === 'user'" class="user-message">
+      <button
+        v-if="text"
+        ref="editButton"
+        type="button"
+        class="icon-button icon-button-sm"
+        :aria-label="ui('Edit & resend')"
+        :title="ui('Edit & resend')"
+        :disabled="!canResend"
+        @click="editMessage"
+      >
+        <AppIcon name="pencil" :size="15" />
+      </button>
+      <p class="bubble message-plain">{{ text }}</p>
+    </div>
+    <div v-else class="assistant-body">
       <details v-if="turn.reasoning" class="thinking disclosure" data-testid="thinking">
-        <summary>{{ ui('Thinking') }}</summary>
+        <summary>{{ thinkingLabel }}</summary>
         <p class="message-plain" tabindex="0">{{ turn.reasoning }}</p>
       </details>
       <template v-for="(part, index) in turn.parts" :key="index">
         <template v-if="part.type === 'text'">
           <MarkdownMessage
-            v-if="turn.role === 'assistant' && part.text"
+            v-if="part.text"
             :text="part.text"
             :citations="citations"
             :class="{ streaming }"
@@ -21,7 +58,6 @@
             @copy="emit('copy', $event)"
             @cite="showSource"
           />
-          <p v-else-if="part.text" class="message-plain" :class="{ streaming }">{{ part.text }}</p>
         </template>
         <ToolRecord
           v-else-if="part.type === 'tool_call'"
@@ -66,6 +102,17 @@
         <AppIcon name="copy" :size="15" />
       </button>
       <button
+        v-if="text && regeneratable"
+        type="button"
+        class="icon-button icon-button-sm"
+        :title="ui('Regenerate')"
+        :aria-label="ui('Regenerate')"
+        :disabled="!canResend"
+        @click="emit('regenerate', turn.id)"
+      >
+        <AppIcon name="retry" :size="15" />
+      </button>
+      <button
         v-if="complete"
         type="button"
         class="icon-button icon-button-sm"
@@ -106,7 +153,7 @@ import type {
   Turn,
   WordEdit,
 } from '@word-gpt-plus/core'
-import { computed, type DeepReadonly, defineAsyncComponent, defineComponent, h, nextTick, ref } from 'vue'
+import { computed, type DeepReadonly, defineAsyncComponent, defineComponent, h, nextTick, ref, useId } from 'vue'
 
 import AppIcon from './AppIcon.vue'
 import ReferenceDetails from './ReferenceDetails.vue'
@@ -129,7 +176,7 @@ const MarkdownMessage = defineAsyncComponent(async () => {
   }
 })
 const { ui, valueText } = useUiLanguage()
-const { turn, context, outcome } = defineProps<{
+const { turn, context, outcome, streaming, canResend } = defineProps<{
   turn: DeepReadonly<Turn> & { reasoning?: string }
   toolResults: ReadonlyMap<string, { outcome: string; resultJson: string }>
   activity: ReadonlyMap<string, AgentActivity>
@@ -138,12 +185,19 @@ const { turn, context, outcome } = defineProps<{
   outcome: ConversationOutcome | undefined
   context: DeepReadonly<ConversationRuntime['view']['contexts'][number]> | undefined
   busy: boolean
+  editing: boolean
+  canResend: boolean
+  regeneratable: boolean
+  revisionHint: string
   streaming: boolean
   connected: boolean
   preference: Settings['insertionMode']
 }>()
 const emit = defineEmits<{
   copy: [text: string]
+  edit: [id: string]
+  resend: [id: string, text: string]
+  regenerate: [id: string]
   branch: [id: string]
   navigate: [id: string]
   insert: [edit: Extract<WordEdit, { kind: 'insert_content' }>]
@@ -157,6 +211,40 @@ const text = computed(() =>
     .join('\n'),
 )
 const complete = computed(() => !!text.value && outcome?.outcome === 'completed')
+const editor = ref<HTMLTextAreaElement>()
+const editButton = ref<HTMLButtonElement>()
+const editHint = useId()
+const draft = ref('')
+async function editMessage() {
+  // A Word read can fail before dispatch. Reopening the editor should recover the unsent change.
+  draft.value ||= text.value
+  emit('edit', turn.id)
+  await nextTick()
+  editor.value?.form?.scrollIntoView({ block: 'nearest' })
+  editor.value?.focus()
+}
+async function cancelEdit(event: MouseEvent | KeyboardEvent) {
+  if ('isComposing' in event && event.isComposing) return
+  draft.value = ''
+  emit('edit', '')
+  await nextTick()
+  editButton.value?.focus()
+}
+function resend() {
+  if (canResend && draft.value.trim()) emit('resend', turn.id, draft.value)
+}
+function editKey(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229) return
+  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault()
+    resend()
+  }
+}
+const thinkingLabel = computed(() =>
+  streaming && !text.value && turn.reasoning
+    ? ui('Thinking… · {0} chars', Array.from(turn.reasoning).length)
+    : ui('Thinking'),
+)
 const citations = computed(() => context?.sources.map(s => s.label) ?? [])
 async function showSource(label: string): Promise<void> {
   if (!sourceList.value || !citations.value.includes(label)) return

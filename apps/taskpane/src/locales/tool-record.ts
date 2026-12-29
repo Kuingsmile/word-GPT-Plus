@@ -5,8 +5,19 @@ import { uiText, uiValue } from './ui.ts'
 
 type Language = Settings['language']
 
+/** A truncated request or result can still display its localized tool name and status. */
+export function readToolObject(json: string): Record<string, unknown> {
+  try {
+    const value: unknown = JSON.parse(json)
+    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
+  } catch {
+    return {}
+  }
+}
+
 const steps: Record<string, [string, string, string, string]> = {
   read_document: ['Reading document', '正在读取文档', 'Read document', '已读取文档'],
+  read_images: ['Reading inline pictures', '正在读取行内图片', 'Read inline pictures', '已读取行内图片'],
   edit_text: ['Editing text', '正在编辑文本', 'Updated text', '已更新文本'],
   add_comment: ['Adding a comment', '正在添加批注', 'Added a comment', '已添加批注'],
   find_replace: ['Finding and replacing text', '正在查找和替换文本', 'Replaced text', '已替换文本'],
@@ -38,6 +49,8 @@ export function toolProgress(
   result?: Record<string, unknown>,
 ) {
   const zh = language === 'zh-cn'
+  if (name === 'read_images' && result?.code === 'vision_disabled')
+    return uiText(language, 'Enable vision in Connection settings for a model that supports images.')
   const paragraph = targets.length === 1 && targets[0]?.paragraph
   if (state === 'completed' && result?.outcome === 'noop') return zh ? '无需更改' : 'No changes needed'
   if (state === 'completed' && paragraph && name === 'edit_text')
@@ -68,6 +81,10 @@ export function toolProgress(
 
 const fields: Record<string, [string, string]> = {
   scope: ['Scope', '范围'],
+  total: ['Total', '总数'],
+  start: ['Start', '起始位置'],
+  limit: ['Limit', '数量上限'],
+  nextStart: ['Next start', '下一张序号'],
   heading: ['Heading', '标题'],
   headingLevel: ['Heading level', '标题级别'],
   page: ['Page', '页序'],
@@ -114,6 +131,7 @@ const fields: Record<string, [string, string]> = {
 }
 const units: Record<string, [string, string]> = {
   count: ['change', '项修改'],
+  images: ['image', '张图片'],
   blocks: ['block', '个内容块'],
   comments: ['comment', '条批注'],
   changes: ['change', '项修改'],

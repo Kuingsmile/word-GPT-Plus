@@ -3,6 +3,59 @@ import { test } from 'node:test'
 
 import { answer, messages, transport, word, workspace } from './fixtures.mjs'
 
+test('Only images in the dispatched snapshot expire. Quick actions, failed reads and later pastes keep their images', async t => {
+  const { pane, repo } = await workspace(t)
+  const entered = Promise.withResolvers()
+  const reading = Promise.withResolvers()
+  let firstRead = true
+  const model = { ...transport(answer(), answer(), answer()), visionSupported: true }
+  pane.setTransport(model)
+  pane.setDocumentPort(
+    word({
+      async readSelection() {
+        return 'selection'
+      },
+      async readContext() {
+        if (firstRead) {
+          firstRead = false
+          throw new Error('Word unavailable')
+        }
+        entered.resolve()
+        return reading.promise
+      },
+    }),
+  )
+  const image = (id, selected = true) => ({
+    source: { id, title: id, origin: 'file', excerpt: '' },
+    image: { type: 'image', mediaType: 'image/png', data: 'YWJj' },
+    selected,
+  })
+  pane.sources.paste('Notes', 'persistent text')
+  pane.sources.entries = [...pane.sources.entries, image('first'), image('off', false)]
+  await pane.send('Quick action', 'ask', true)
+  await pane.send('See this image', 'ask')
+  assert.equal(model.calls.length, 1)
+  assert.equal(pane.sources.images.length, 1)
+  const retry = pane.retry()
+  await entered.promise
+  pane.sources.entries = [...pane.sources.entries, image('later')]
+  reading.resolve({ body: 'A "quoted" line\nSecond', selection: '' })
+  await retry
+  assert.ok(model.calls[1].conversation.instructions.endsWith('<document>\nA "quoted" line\nSecond\n</document>'))
+  assert.equal(model.calls[1].conversation.turns.at(-1).parts.at(-1).data, 'YWJj')
+  assert.deepEqual(
+    pane.sources.entries.map(e => e.source.title),
+    ['Notes', 'off', 'later'],
+  )
+  await pane.send('Next message', 'agent')
+  assert.equal(pane.sources.images.length, 0)
+  assert.deepEqual(
+    pane.sources.entries.map(e => e.source.title),
+    ['Notes', 'off'],
+  )
+  assert.doesNotMatch(repo.exportData(), /YWJj|persistent text/)
+})
+
 test('A stable document prefix preserves session continuity and is invalidated on change or detach', async t => {
   const { pane, repo } = await workspace(t)
   const state = id => [{ type: 'provider_state', stateId: id }, ...answer('OK')]

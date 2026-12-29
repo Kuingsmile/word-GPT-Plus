@@ -43,10 +43,14 @@ test('Hosted and custom model discovery is explicit, uses the selected destinati
   const requests = []
   await page.route('**/models', async route => {
     const request = route.request()
-    requests.push({ url: request.url(), auth: request.headers().authorization, method: request.method() })
+    const headers = request.headers()
+    const auth = headers.authorization ?? headers['x-api-key'] ?? headers['x-goog-api-key']
+    requests.push({ url: request.url(), auth, method: request.method() })
     await route.fulfill({
       headers: { 'Access-Control-Allow-Origin': '*' },
-      json: { data: [{ id: 'beta' }, { id: 'alpha' }, { id: 'beta' }] },
+      json: headers['x-goog-api-key']
+        ? { models: [{ name: 'models/beta' }, { name: 'models/alpha' }] }
+        : { data: [{ id: 'beta' }, { id: 'alpha' }, { id: 'beta' }] },
     })
   })
   await button(page, 'Connect model').click()
@@ -56,16 +60,20 @@ test('Hosted and custom model discovery is explicit, uses the selected destinati
   const available = label(page, 'Available models')
   await page.getByText('Model options', { exact: true }).click()
   for (const [id, name] of [
-    ['openai_responses', 'gpt-5.4-mini'],
-    ['anthropic', 'claude-sonnet-5-5'],
-    ['gemini', 'gemini-3.8-flash'],
+    ['openai_responses', 'gpt-5-mini'],
+    ['anthropic', 'claude-sonnet-4-6'],
+    ['gemini', 'gemini-3.5-flash-lite'],
     ['deepseek', 'deepseek-flash'],
+    ['groq', 'openai/gpt-oss-20b'],
     ['openrouter', 'openrouter/auto'],
   ]) {
     await provider.selectOption(id)
     assert.equal(await model.inputValue(), name)
     assert.equal(await label(page, 'Output token limit').inputValue(), '8192')
-    assert.ok(await label(page, 'This model supports images (vision)').isChecked())
+    assert.equal(
+      await label(page, 'This model supports images (vision)').isChecked(),
+      !['deepseek', 'groq'].includes(id),
+    )
     assert.ok(await label(page, 'Remember API key on this device').isChecked())
   }
   assert.equal(requests.length, 0)
@@ -73,6 +81,9 @@ test('Hosted and custom model discovery is explicit, uses the selected destinati
     ['openai_responses', 'https://api.openai.com/v1/models'],
     ['openrouter', 'https://openrouter.ai/api/v1/models'],
     ['deepseek', 'https://api.deepseek.com/models'],
+    ['groq', 'https://api.groq.com/openai/v1/models'],
+    ['anthropic', 'https://api.anthropic.com/v1/models'],
+    ['gemini', 'https://generativelanguage.googleapis.com/v1beta/models'],
     ['compatible_chat', 'https://gateway.example/v1/models'],
   ]) {
     await provider.selectOption(id)
@@ -81,7 +92,8 @@ test('Hosted and custom model discovery is explicit, uses the selected destinati
     await model.fill('')
     await button(page, 'Fetch models').click()
     await available.waitFor()
-    assert.deepEqual(requests.at(-1), { url, auth: 'Bearer ' + key, method: 'GET' })
+    const auth = id === 'gemini' || id === 'anthropic' ? key : 'Bearer ' + key
+    assert.deepEqual(requests.at(-1), { url, auth, method: 'GET' })
     assert.deepEqual(await available.locator('option').allTextContents(), ['Choose a model', 'alpha', 'beta'])
     await available.selectOption('beta')
     assert.equal(await model.inputValue(), 'beta')
@@ -95,15 +107,66 @@ test('Hosted and custom model discovery is explicit, uses the selected destinati
   await button(page, 'Connection').click()
   await button(page, 'Fetch models').click()
   await available.waitFor()
-  assert.equal(requests.length, 5)
+  assert.equal(requests.length, 8)
   assert.equal(requests.at(-1).auth, 'Bearer ' + key)
   await label(page, 'Endpoint base URL').fill('https://different.example/v1')
   assert.equal(await available.count(), 0)
   assert.equal(await secret.inputValue(), '')
   await button(page, 'Fetch models').click()
   await page.getByText('Enter an API key for this endpoint.', { exact: true }).waitFor()
-  assert.equal(requests.length, 5)
+  assert.equal(requests.length, 8)
   assert.equal(await model.inputValue(), 'private-model')
+})
+
+test('Anthropic sends the raw Word body in a cacheable system block, separate from each user prompt', async t => {
+  const page = await openWord(t)
+  const requests = []
+  await page.route('https://api.anthropic.com/v1/messages', async route => {
+    requests.push(route.request().postDataJSON())
+    const events = [
+      {
+        type: 'message_start',
+        message: {
+          id: 'msg',
+          type: 'message',
+          model: 'claude-sonnet-4-6',
+          role: 'assistant',
+          content: [],
+          stop_reason: null,
+          usage: { input_tokens: 25, output_tokens: 0 },
+        },
+      },
+      { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Result' } },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 1 } },
+      { type: 'message_stop' },
+    ]
+    await route.fulfill({
+      contentType: 'text/event-stream',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      body: events.map(event => 'event: ' + event.type + '\ndata: ' + JSON.stringify(event) + '\n\n').join(''),
+    })
+  })
+  await button(page, 'Connect model').click()
+  await label(page, 'Provider').selectOption('anthropic')
+  await label(page, 'Provider API key').fill('synthetic-key')
+  await button(page, 'Save and use model').click()
+  const body = 'Budget "A"\rLine 2\n票据 🌏'
+  await page.evaluate(text => {
+    globalThis.wordTest.text = text
+    globalThis.wordTest.selection = [0, 0]
+  }, body)
+  await send(page, 'Summarize')
+  await send(page, 'What is the title?')
+  assert.equal(requests.length, 2)
+  const [system] = requests[0].system
+  assert.deepEqual(system.cache_control, { type: 'ephemeral' })
+  assert.equal(system.type, 'text')
+  assert.ok(system.text.endsWith('<document>\n' + body + '\n</document>'))
+  assert.deepEqual(requests[1].system, requests[0].system)
+  assert.doesNotMatch(JSON.stringify(requests[1].messages), /Budget|票据/)
+  assert.match(JSON.stringify(requests[1].messages), /What is the title/)
 })
 
 test('A transient gateway recovers before streaming and Stop cancels pending backoff without replay', async t => {
@@ -175,6 +238,7 @@ test('Loopback HTTP streams Ollama with Word context over a real socket while th
   })
   const origin = new URL(page.url()).origin
   const received = []
+  const startAnswer = Promise.withResolvers()
   const finish = Promise.withResolvers()
   const server = createServer(async (request, response) => {
     const { method, url, headers } = request
@@ -198,7 +262,9 @@ test('Loopback HTTP streams Ollama with Word context over a real socket while th
     response.writeHead(200, { 'Content-Type': 'application/x-ndjson' })
     const line = (content, done) =>
       JSON.stringify({ model: 'offline:1b', message: { role: 'assistant', content }, done }) + '\n'
-    const bytes = Buffer.from(line('<thi', false) + line('nk>Local thought</think>**Local 🌍**', false))
+    response.write(line('<thi', false) + line('nk>Local thought🌍', false))
+    await startAnswer.promise
+    const bytes = Buffer.from(line('</think>**Local 🌍**', false))
     const split = bytes.indexOf('🌍') + 1
     response.write(bytes.subarray(0, split))
     response.write(bytes.subarray(split))
@@ -209,6 +275,7 @@ test('Loopback HTTP streams Ollama with Word context over a real socket while th
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(async () => {
+    startAnswer.resolve()
     finish.resolve()
     const closed = once(server, 'close')
     server.close()
@@ -226,13 +293,21 @@ test('Loopback HTTP streams Ollama with Word context over a real socket while th
   await button(page, 'Save and use model').click()
   await label(page, 'Message').fill('测试请求')
   await label(page, 'Message').press('Enter')
+  const thought = page.getByTestId('thinking')
+  await thought.getByText('Thinking… · 14 chars', { exact: true }).waitFor()
+  assert.equal(await page.getByTestId('chat-phase').textContent(), 'Thinking…')
+  assert.equal(await thought.evaluate(d => d.open), false)
+  assert.equal(await page.locator('.markdown').count(), 0)
+  await screenshot(page, 'thinking-live')
+  startAnswer.resolve()
   await page.getByText('Local 🌍', { exact: true }).first().waitFor()
   await button(page, 'Stop response').waitFor()
   assert.equal(await page.locator('.streaming.markdown strong').innerText(), 'Local 🌍')
-  const thought = page.getByTestId('thinking')
+  assert.equal(await thought.locator('summary').innerText(), 'Thinking')
+  assert.equal(await page.getByTestId('chat-phase').textContent(), 'streaming')
   assert.equal(await thought.evaluate(d => d.open), false)
   await thought.locator('summary').click()
-  assert.equal(await thought.locator('p').innerText(), 'Local thought')
+  assert.equal(await thought.locator('p').innerText(), 'Local thought🌍')
   await screenshot(page, 'progressive-markdown')
   await page.evaluate(() => {
     globalThis.wordTest.selection = [0, 4]
