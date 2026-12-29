@@ -3,6 +3,7 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { test } from 'node:test'
 
+import { sdkReplies } from '../provider-streams.mjs'
 import { audit, button, connect, label, mockChat, openPane, openWord, screenshot, send } from './support.mjs'
 
 test('Switching models on the same provider keeps the conversation without a blocking prompt', async t => {
@@ -116,6 +117,66 @@ test('Hosted and custom model discovery is explicit, uses the selected destinati
   await page.getByText('Enter an API key for this endpoint.', { exact: true }).waitFor()
   assert.equal(requests.length, 8)
   assert.equal(await model.inputValue(), 'private-model')
+})
+
+test('Official presets scope discovery, inference and saved keys to the edited gateway URL', async t => {
+  const page = await openPane(t, 340, 680)
+  const proxy = 'https://proxy.example.com'
+  const requests = []
+  const replies = new Map()
+  await page.route(proxy + '/**', async route => {
+    const request = route.request()
+    const headers = request.headers()
+    requests.push([
+      request.method(),
+      request.url(),
+      headers.authorization ?? headers['x-api-key'] ?? headers['x-goog-api-key'],
+    ])
+    const cors = { 'Access-Control-Allow-Origin': '*' }
+    if (request.method() === 'GET') return route.fulfill({ headers: cors, json: { data: [{ id: 'gateway-model' }] } })
+    const reply = replies.get(request.url())
+    if (!reply) return route.fulfill({ headers: cors, status: 404 })
+    return route.fulfill({ headers: cors, contentType: 'text/event-stream', body: await reply().text() })
+  })
+  await button(page, 'Connect model').click()
+  const endpoint = label(page, 'Endpoint base URL')
+  const key = label(page, 'Provider API key')
+  for (const [id, official, prefix, operation] of [
+    ['openai_responses', 'https://api.openai.com/v1', '/openai/v1', '/responses'],
+    ['anthropic', 'https://api.anthropic.com', '/anthropic', '/messages'],
+    [
+      'gemini',
+      'https://generativelanguage.googleapis.com/v1beta',
+      '/gemini/v1beta',
+      '/models/gateway-model:streamGenerateContent?alt=sse',
+    ],
+    ['groq', 'https://api.groq.com/openai/v1', '/groq/openai/v1', '/chat/completions'],
+  ]) {
+    const base = proxy + prefix + (id === 'anthropic' ? '/v1' : '')
+    replies.set(base + operation, sdkReplies[id])
+    await label(page, 'Provider').selectOption(id)
+    assert.equal(await endpoint.inputValue(), official)
+    await key.fill('official-key')
+    await endpoint.fill(proxy + prefix + '/')
+    assert.equal(await key.inputValue(), '')
+    await key.fill('gateway-key')
+    await button(page, 'Fetch models').click()
+    await label(page, 'Available models').selectOption('gateway-model')
+    const auth = ['anthropic', 'gemini'].includes(id) ? 'gateway-key' : 'Bearer gateway-key'
+    assert.deepEqual(requests.at(-1), ['GET', base + '/models', auth])
+    await button(page, 'Test connection').click()
+    await page.getByText('The model returned a response.', { exact: true }).waitFor()
+    assert.deepEqual(requests.at(-1), ['POST', base + operation, auth])
+  }
+  await button(page, 'Save and use model').click()
+  await send(page, 'Check this connection')
+  assert.deepEqual(requests.at(-1), ['POST', proxy + '/groq/openai/v1/chat/completions', 'Bearer gateway-key'])
+  await button(page, 'Connection').click()
+  assert.equal(await endpoint.inputValue(), proxy + '/groq/openai/v1')
+  await endpoint.fill(proxy + '/other/openai/v1')
+  await button(page, 'Fetch models').click()
+  await page.getByText('Enter an API key for this endpoint.', { exact: true }).waitFor()
+  assert.equal(requests.length, 9)
 })
 
 test('Anthropic sends the raw Word body in a cacheable system block, separate from each user prompt', async t => {

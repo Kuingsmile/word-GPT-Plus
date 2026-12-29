@@ -8,8 +8,9 @@ export async function* geminiProtocol(r: ProtocolRequest): AsyncGenerator<Piece>
   const sdk = new GoogleGenAI({
     apiKey: sdkKey,
     vertexai: false,
-    apiVersion: 'v1beta',
-    httpOptions: { baseUrl: new URL(r.profile.baseUrl).origin, fetch: r.fetcher, retryOptions: { attempts: 1 } },
+    // The configured base already includes the API version used by the gateway.
+    apiVersion: '',
+    httpOptions: { baseUrl: r.profile.baseUrl, fetch: r.fetcher, retryOptions: { attempts: 1 } },
   })
   const stream = await sdk.models.generateContentStream({
     model: r.profile.model.replace(/^models\//, ''),

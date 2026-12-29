@@ -180,7 +180,9 @@ function installWordFixture(protectionType, platform, trackingAvailable) {
               getBase64ImageSrc() {
                 test.imageReads.push({ story: story.name, offset: i })
                 return {
-                  value: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+                  value:
+                    test.pictureData ??
+                    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
                 }
               },
             }),

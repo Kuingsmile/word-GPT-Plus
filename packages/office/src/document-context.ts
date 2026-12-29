@@ -78,7 +78,7 @@ export class ProductionStructuralWordPort implements StructuralWordPort, EditExe
         : request.scope === 'selection'
           ? host.getSelection()
           : host.body
-      return readInlinePictures(range, request, sync)
+      return readInlinePictures(range, request, sync, signal)
     })
   }
   readComments(request: AgentRead, signal: Cancellation) {

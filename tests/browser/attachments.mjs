@@ -159,6 +159,94 @@ test('Drag and drop uses local PDF and DOCX readers, text files and vision, with
   await audit(page)
 })
 
+test('Pasted and inline Word pictures send proportional JPEGs with either browser canvas implementation', async t => {
+  const page = await openWord(t)
+  await connect(page)
+  await button(page, 'Connection').click()
+  await page.getByText('Model options', { exact: true }).click()
+  await label(page, 'This model supports images (vision)').check()
+  await button(page, 'Save and use model').click()
+  await label(page, 'Include current document').uncheck()
+  await button(page, 'Agent').click()
+  const wide = await page.evaluate(() => {
+    const canvas = globalThis.document.createElement('canvas')
+    canvas.width = 3136
+    canvas.height = 784
+    canvas.getContext('2d').fillRect(0, 0, 1568, 784)
+    globalThis.wordTest.text = 'Chart\uFFFC'
+    globalThis.wordTest.pictureData = canvas.toDataURL()
+    return globalThis.wordTest.pictureData.split(',')[1]
+  })
+  assert.ok(Buffer.byteLength(wide, 'base64') < 1.5 * 1024 * 1024)
+  await files(page, 'paste', [['wide.png', 'image/png', wide]])
+  const preview = await page.locator('.attachment-chip img').getAttribute('src')
+  assert.match(preview, /^data:image\/jpeg;base64,\/9j\//)
+  await page.evaluate(() => {
+    // Force the Word tool to use a regular HTML canvas in the same browser.
+    globalThis.OffscreenCanvas = undefined
+  })
+  const requests = await mockChat(page, [
+    { tools: [{ id: 'read_chart', name: 'read_images', args: {} }] },
+    'The same diagram.',
+  ])
+  await send(page, 'Compare the attachment and the document picture')
+  assert.equal(requests[0].messages.at(-1).content[1].image_url.url, preview)
+  const [metadata, evidence] = requests[1].messages.slice(-2)
+  const picture = JSON.parse(metadata.content).result.images[0]
+  assert.deepEqual([picture.width, picture.height, picture.mediaType], [128, 96, 'image/jpeg'])
+  for (const url of [preview, evidence.content[1].image_url.url]) {
+    assert.match(url, /^data:image\/jpeg;base64,\/9j\//)
+    assert.ok(Buffer.byteLength(url.split(',')[1], 'base64') <= 1.5 * 1024 * 1024)
+    const [width, height, ink, background] = await page.evaluate(async src => {
+      const image = new globalThis.Image()
+      image.src = src
+      await image.decode()
+      const context = globalThis.document.createElement('canvas').getContext('2d')
+      context.drawImage(image, 0, 0, 2, 1)
+      const pixels = context.getImageData(0, 0, 2, 1).data
+      return [image.naturalWidth, image.naturalHeight, pixels[0], pixels[4]]
+    }, url)
+    assert.deepEqual([width, height], [1568, 392])
+    assert.ok(ink < 10 && background > 245, 'Black lines remain visible on a white background')
+  }
+  await page.evaluate(() => {
+    globalThis.createImageBitmap = undefined
+  })
+  await files(page, 'drop', [['fallback.png', 'image/png', wide]])
+  assert.equal(await page.locator('.attachment-chip img').getAttribute('src'), 'data:image/png;base64,' + wide)
+})
+
+test('Picking a large PNG below the dimension limit compresses it without enlarging it', async t => {
+  const page = await openPane(t)
+  await connect(page)
+  await button(page, 'Add references and tools').click()
+  await button(page, 'References').click()
+  const picker = page.getByTestId('source-panel').locator('[type=file]')
+  const size = await picker.evaluate(async input => {
+    const canvas = globalThis.document.createElement('canvas')
+    canvas.width = 1024
+    canvas.height = 768
+    const context = canvas.getContext('2d')
+    const pixels = context.createImageData(canvas.width, canvas.height)
+    for (let i = 0; i < pixels.data.length; i += 65536)
+      globalThis.crypto.getRandomValues(pixels.data.subarray(i, i + 65536))
+    context.putImageData(pixels, 0, 0)
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
+    const data = new globalThis.DataTransfer()
+    data.items.add(new globalThis.File([blob], 'noisy.png', { type: blob.type }))
+    input.files = data.files
+    input.dispatchEvent(new globalThis.Event('change', { bubbles: true }))
+    return blob.size
+  })
+  assert.ok(size > 1.5 * 1024 * 1024)
+  const preview = await page.locator('.image-preview').evaluate(async img => {
+    await img.decode()
+    return [img.naturalWidth, img.naturalHeight, img.src.split(',')[0], globalThis.atob(img.src.split(',')[1]).length]
+  })
+  assert.deepEqual(preview.slice(0, 3), [1024, 768, 'data:image/jpeg;base64'])
+  assert.ok(preview[3] < 1.5 * 1024 * 1024)
+})
+
 test('Chinese attachment controls and the inline editor stay keyboard accessible in narrow dark and contrast panes', async t => {
   const page = await openPane(t, 300, 660)
   await connect(page)

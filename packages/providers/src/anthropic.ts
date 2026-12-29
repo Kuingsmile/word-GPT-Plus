@@ -30,9 +30,12 @@ function finish(reason: Anthropic.StopReason | null): Piece {
 
 export async function* anthropicProtocol(r: ProtocolRequest): AsyncGenerator<Piece> {
   const { default: Claude } = await import('@anthropic-ai/sdk')
+  // The SDK appends /v1/messages, even when the configured base already includes /v1.
+  const base = new URL(r.profile.baseUrl)
+  base.pathname = base.pathname.replace(/\/v1\/?$/, '')
   const client = new Claude({
     apiKey: sdkKey,
-    baseURL: r.profile.baseUrl,
+    baseURL: base.href,
     fetch: r.fetcher,
     maxRetries: 0,
     dangerouslyAllowBrowser: true,

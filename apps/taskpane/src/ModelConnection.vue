@@ -33,7 +33,7 @@
             </option>
           </select>
         </label>
-        <label v-if="customEndpoint">
+        <label>
           {{ ui('Endpoint base URL') }}
           <input
             v-model.trim="draft.endpoint"
@@ -41,9 +41,7 @@
             :placeholder="
               draft.adapter === 'azure'
                 ? 'https://example.openai.azure.com'
-                : draft.adapter === 'ollama'
-                  ? 'http://localhost:11434'
-                  : 'https://example.com/v1'
+                : providerDefaults[draft.adapter].endpoint || 'https://example.com/v1'
             "
             maxlength="2048"
             required
@@ -256,7 +254,6 @@ watch(
   },
   { immediate: true },
 )
-const customEndpoint = computed(() => ['compatible_chat', 'azure', 'ollama'].includes(draft.value.adapter))
 watch(
   () => draft.value.endpoint,
   () => {

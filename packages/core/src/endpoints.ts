@@ -34,42 +34,22 @@ export const EndpointProfileSchema = z
     if (!match || match[2]!.length > 253 || Number(match[3] ?? '443') > 65535) return bad()
     const path = (match[4] ?? '').replace(/\/$/, '')
     if (
-      path.includes('//') ||
+      match[4]?.includes('//') ||
       path.split('/').some(p => p === '.' || p === '..') ||
       /\/(models|chat\/completions|responses|generate|tags)$/.test(path)
     )
       return bad()
-    const custom = value.adapter === 'ollama' || value.adapter === 'compatible_chat'
-    if (match[1] === 'http' && (!custom || !['localhost', '127.0.0.1', '[::1]'].includes(match[2]!))) return bad()
-    if (custom && value.auth === 'api_key') return bad()
+    if (match[1] === 'http' && (value.adapter === 'azure' || !['localhost', '127.0.0.1', '[::1]'].includes(match[2]!)))
+      return bad()
+    if ((value.adapter === 'ollama' || value.adapter === 'compatible_chat') && value.auth === 'api_key') return bad()
     if (value.adapter !== 'azure' && (value.azureDeployment || value.azureApiVersion)) return bad()
-    if (
-      value.adapter === 'openai_responses' &&
-      (value.protocol !== 'responses' || value.baseUrl !== 'https://api.openai.com/v1' || value.auth !== 'bearer')
-    )
+    if (value.adapter === 'openai_responses' && (value.protocol !== 'responses' || value.auth !== 'bearer'))
       return bad()
     if (value.adapter === 'compatible_chat' && value.protocol !== 'chat_completions') return bad()
-    if (
-      value.adapter === 'anthropic' &&
-      (value.protocol !== 'anthropic_messages' ||
-        value.baseUrl !== 'https://api.anthropic.com' ||
-        value.auth !== 'api_key')
-    )
+    if (value.adapter === 'anthropic' && (value.protocol !== 'anthropic_messages' || value.auth !== 'api_key'))
       return bad()
-    if (
-      value.adapter === 'groq' &&
-      (value.protocol !== 'chat_completions' ||
-        value.baseUrl !== 'https://api.groq.com/openai/v1' ||
-        value.auth !== 'bearer')
-    )
-      return bad()
-    if (
-      value.adapter === 'gemini' &&
-      (value.protocol !== 'gemini' ||
-        value.baseUrl !== 'https://generativelanguage.googleapis.com/v1beta' ||
-        value.auth !== 'api_key')
-    )
-      return bad()
+    if (value.adapter === 'groq' && (value.protocol !== 'chat_completions' || value.auth !== 'bearer')) return bad()
+    if (value.adapter === 'gemini' && (value.protocol !== 'gemini' || value.auth !== 'api_key')) return bad()
     if (value.adapter === 'ollama' && (value.protocol !== 'ollama' || path !== '/api')) return bad()
     if (value.adapter === 'azure') {
       if (

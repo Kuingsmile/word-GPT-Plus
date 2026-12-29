@@ -39,7 +39,13 @@ for simulated development outside Word.
    without OCR. A separate [worker](../apps/taskpane/src/docx-worker.ts) unpacks the DOCX.
    [Attachment chips](../apps/taskpane/src/ComposerAttachments.vue) show selected items above the
    composer. Each has a named remove button. PNG, JPEG, GIF and WebP thumbnails require a vision-enabled
-   profile to send. Once context is ready, the pane removes only the images captured for that message.
+   profile to send. Attachments and Word's `read_images` share a [local image reader](../packages/office/src/images.ts).
+   Images up to 1,568 pixels on the longest side and 1.5 MiB keep their original bytes. Above either
+   threshold, the browser scales proportionally without enlarging the image, flattens transparency onto
+   white and encodes a JPEG. It lowers quality if needed to target 1.5 MiB. Hosts without bitmap or canvas
+   support and images that fail to decode or encode fall back to the original bytes. Word layout dimensions
+   and the picture in the document stay unchanged.
+   Once context is ready, the pane removes only the images captured for that message.
    A failed Word read, a selection shortcut or a later paste leaves unsent images available. Selected
    text and documents stay attached across turns and model switches. Changing chats drops the files.
    Clicking a matching citation in a reply opens the source list.
@@ -63,11 +69,16 @@ for simulated development outside Word.
 
 ## Provider requests and continuity
 
-- The pane sends requests directly to the configured provider. [Fetch models](../packages/providers/src/browser/models.ts)
-  issues a GET under the validated base URL. OpenAI Responses, compatible profiles, OpenRouter, DeepSeek
-  and Groq append `/models`. Anthropic uses `/v1/models` and Gemini uses `/v1beta/models`. Their page
-  cursors stay on the same URL. Gemini names lose the `models/` prefix and the list skips entries that
-  explicitly lack `generateContent`. Provider-specific authentication stays in headers. Requests omit
+- The pane sends requests directly to the configured endpoint. **Endpoint base URL** starts with the
+  official URL for OpenAI Responses, Anthropic, Gemini and Groq. These adapters accept HTTPS gateways
+  and HTTP on `localhost`, `127.0.0.1` and `[::1]`. Only enter keys for endpoints you trust. The gateway
+  receives the key and request contents and must allow requests from the pane's origin.
+- [Inference](../packages/core/src/provider-io.ts) and [Fetch models](../packages/providers/src/browser/models.ts)
+  preserve the full gateway path. Include any version prefix in the base, for example `/openai/v1`,
+  `/gemini/v1beta` or `/groq/openai/v1`. Anthropic accepts both `/anthropic` and `/anthropic/v1` and
+  sends requests to `/anthropic/v1/messages` and `/anthropic/v1/models`. Discovery appends `/models` to
+  the API base. Page cursors stay on the same URL. Gemini names lose the `models/` prefix and the list
+  skips entries that explicitly lack `generateContent`. Provider-specific authentication stays in headers. Requests omit
   cookies and reject redirects. Editing the destination cancels discovery. Manual entry stays available.
   Ollama uses its local tags API.
 - [New profile defaults](../apps/taskpane/src/model-profile.ts) include `gpt-5-mini`, `claude-sonnet-4-6`,

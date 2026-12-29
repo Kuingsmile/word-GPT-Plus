@@ -1,4 +1,5 @@
 import { imageMediaType, type ImagePart } from '@word-gpt-plus/core'
+import { prepareImage } from '@word-gpt-plus/office/images'
 
 import { readDocx } from './docx-files.ts'
 
@@ -134,18 +135,5 @@ export async function readImage(file: File, signal: AbortSignal): Promise<ImageP
   const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer())
   const mediaType = imageMediaType(String.fromCharCode(...bytes))
   if (!mediaType) throw new Error('unsupported_image')
-  signal.throwIfAborted()
-  const data = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    const stop = () => reader.abort()
-    signal.addEventListener('abort', stop, { once: true })
-    reader.onloadend = () => {
-      signal.removeEventListener('abort', stop)
-      const encoded = typeof reader.result === 'string' && reader.result.split(',')[1]
-      if (encoded) resolve(encoded)
-      else reject(new Error('unreadable_image'))
-    }
-    reader.readAsDataURL(file)
-  })
-  return { type: 'image', mediaType, data }
+  return prepareImage(mediaType, file, signal)
 }

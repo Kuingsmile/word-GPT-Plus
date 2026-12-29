@@ -105,10 +105,16 @@ export const ProviderInvocationSchema = z.strictObject({
 })
 export type ProviderInvocation = z.infer<typeof ProviderInvocationSchema>
 
+/** Path shared by discovery and inference, including any gateway prefix and API version. */
+export function providerBasePath(p: EndpointProfile): string {
+  const path = p.baseUrl.replace(/^https?:\/\/[^/]+/, '').replace(/\/$/, '')
+  return p.adapter === 'anthropic' && !path.endsWith('/v1') ? `${path}/v1` : path
+}
+
 /** The only inference paths; no client-supplied route, method, headers, deployment or model. */
 export function generationPath(p: EndpointProfile): string {
-  const base = (/^https?:\/\/[^/]+(\/.*)?$/.exec(p.baseUrl)?.[1] ?? '').replace(/\/$/, '')
-  if (p.adapter === 'anthropic') return '/v1/messages'
+  const base = providerBasePath(p)
+  if (p.adapter === 'anthropic') return `${base}/messages`
   if (p.adapter === 'azure')
     return p.protocol === 'azure_dated_chat'
       ? `/openai/deployments/${encodeURIComponent(p.azureDeployment)}/chat/completions?api-version=${encodeURIComponent(p.azureApiVersion)}`

@@ -49,12 +49,16 @@ export async function* chatProtocol(r: ProtocolRequest): AsyncGenerator<Piece> {
     const { default: Groq } = await import('groq-sdk')
     stream = await new Groq({
       apiKey: sdkKey,
-      baseURL: new URL(r.profile.baseUrl).origin,
+      baseURL: r.profile.baseUrl,
       fetch: r.fetcher,
       maxRetries: 0,
       dangerouslyAllowBrowser: true,
       logLevel: 'off',
-    }).chat.completions.create(chatBody(r) as GroqStreamingParams, { signal: r.signal })
+    }).chat.completions.create(chatBody(r) as GroqStreamingParams, {
+      // Groq's default SDK path includes /openai/v1, already part of the preset base URL.
+      path: '/chat/completions',
+      signal: r.signal,
+    })
   } else {
     const sdk = await openAIClient(r)
     stream = await sdk.chat.completions.create(chatBody(r), { signal: r.signal })

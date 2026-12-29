@@ -1,4 +1,6 @@
 import {
+  type Cancellation,
+  ContextFailure,
   ExecutionFailure,
   imageMediaType,
   type ImagePart,
@@ -6,6 +8,8 @@ import {
   type ImageRead,
   type PicturePage,
 } from '@word-gpt-plus/core'
+
+import { prepareImage } from './images.ts'
 
 function inlineImage(value: string): ImagePart | undefined {
   if (!value) return
@@ -25,6 +29,7 @@ export async function readInlinePictures(
   range: Word.Range | Word.Body,
   { start = 1, limit = 4 }: ImageRead,
   sync: () => Promise<void>,
+  signal?: Cancellation,
 ): Promise<PicturePage> {
   const collection = range.inlinePictures
   if (!collection?.load) throw new ExecutionFailure('unsupported')
@@ -38,16 +43,17 @@ export async function readInlinePictures(
     return picture.getBase64ImageSrc()
   })
   if (results.length) await sync()
+  // Decode just one bitmap at a time. Word's layout dimensions stay in the metadata.
+  const pictures: PicturePage['pictures'] = []
+  for (const [i, { width, height, altTextTitle, altTextDescription }] of page.entries()) {
+    const original = inlineImage(results[i]!.value)
+    const image = original && (await prepareImage(original.mediaType, original.data, signal))
+    if (signal?.aborted) throw new ContextFailure('cancelled')
+    pictures.push({ index: start + i, width, height, altTextTitle, altTextDescription, image })
+  }
   return {
     total,
     ...(offset + page.length < total ? { nextStart: start + page.length } : {}),
-    pictures: page.map(({ width, height, altTextTitle, altTextDescription }, i) => ({
-      index: start + i,
-      width,
-      height,
-      altTextTitle,
-      altTextDescription,
-      image: inlineImage(results[i]!.value),
-    })),
+    pictures,
   }
 }

@@ -1,4 +1,4 @@
-import { type EndpointProfile, EndpointProfileSchema, parseContract } from '@word-gpt-plus/core'
+import { type EndpointProfile, EndpointProfileSchema, parseContract, providerBasePath } from '@word-gpt-plus/core'
 
 import { RequestDeadline } from '../request-deadline.ts'
 import { checkResponseStatus } from '../response-guard.ts'
@@ -32,7 +32,7 @@ export async function listModels(
   const headers = providerHeaders(endpoint, credential, 'application/json')
   const anthropic = endpoint.adapter === 'anthropic'
   const gemini = endpoint.adapter === 'gemini'
-  const url = new URL(endpoint.baseUrl.replace(/\/$/, '') + (anthropic ? '/v1/models' : '/models'))
+  const url = new URL(`${providerBasePath(endpoint)}/models`, endpoint.baseUrl)
   if (signal.aborted) throw new ProviderFailure('network_unknown')
   const deadline = new RequestDeadline(10000, signal)
   try {

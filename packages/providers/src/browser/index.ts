@@ -53,7 +53,7 @@ export class DirectProvider {
     if (!this.#engine.directBrowser) throw new ProviderFailure('unsupported')
     if (profile.auth !== 'none' && !validProviderCredential(options.credential)) throw new ProviderFailure('auth')
     this.#credential = options.credential
-    const expected = new URL(profile.baseUrl).origin + generationPath(profile)
+    const expected = new URL(generationPath(profile), profile.baseUrl).href
   }
   stream(input: unknown, signal?: AbortSignal, continuity?: ContinuityPolicy) {
     return this.#engine.stream(input, signal, continuity)

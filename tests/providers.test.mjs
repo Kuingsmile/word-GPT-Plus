@@ -2,10 +2,24 @@ import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 
 import { editModelProfile, modelEndpoint } from '../apps/taskpane/src/model-profile.ts'
+import { EndpointProfileSchema } from '../packages/core/src/endpoints.ts'
 import { generationPath } from '../packages/core/src/provider-io.ts'
 import { DirectProvider, listModels } from '../packages/providers/src/browser/index.ts'
 import { guardProviderResponse } from '../packages/providers/src/response-guard.ts'
 import { at, word, workspace } from './fixtures.mjs'
+import {
+  anthropicResponse,
+  chatResponse,
+  claudeStream,
+  geminiResponse,
+  geminiStream,
+  ollamaResponse,
+  ollamaStream,
+  responsesResponse,
+  sdkReplies,
+  sse,
+  text,
+} from './provider-streams.mjs'
 
 const originalFetch = globalThis.fetch
 before(() => {
@@ -65,7 +79,7 @@ function invocation(turns = [turn(0, 'user', 'Hi')]) {
     tools: [],
   }
 }
-function setup(t, kind, fetcher, { model = 'test-model', ...options } = {}) {
+function setup(t, kind, fetcher, { model = 'test-model', baseUrl, ...options } = {}) {
   const profile = editModelProfile(undefined, kind.startsWith('azure') ? 'azure' : kind)
   profile.id = 'test'
   profile.model = model
@@ -77,6 +91,7 @@ function setup(t, kind, fetcher, { model = 'test-model', ...options } = {}) {
     profile.connection.protocol = kind
   }
   const endpoint = modelEndpoint(profile)
+  if (baseUrl) endpoint.baseUrl = baseUrl
   const requests = []
   const provider = new DirectProvider({
     profile: endpoint,
@@ -91,110 +106,7 @@ function setup(t, kind, fetcher, { model = 'test-model', ...options } = {}) {
   t.after(() => provider.clear())
   return { provider, requests, endpoint }
 }
-const sse = (events, named = false) =>
-  new Response(
-    events
-      .map(data => (named ? 'event: ' + data.type + '\n' : '') + 'data: ' + JSON.stringify(data) + '\n\n')
-      .join('') + (named ? '' : 'data: [DONE]\n\n'),
-    { headers: { 'Content-Type': 'text/event-stream; charset=utf-8' } },
-  )
-const text = 'Hello 🌏'
-function chatResponse() {
-  return sse([
-    { choices: [{ index: 0, delta: { role: 'assistant', content: text }, finish_reason: null }] },
-    { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
-    { choices: [], usage: { prompt_tokens: 5, completion_tokens: 2 } },
-  ])
-}
-function responsesResponse() {
-  const item = {
-    type: 'message',
-    role: 'assistant',
-    id: 'msg_1',
-    content: [{ type: 'output_text', text, annotations: [] }],
-    status: 'completed',
-  }
-  return sse(
-    [
-      { type: 'response.output_item.added', output_index: 0, item: { ...item, content: [], status: 'in_progress' } },
-      { type: 'response.output_text.delta', output_index: 0, content_index: 0, delta: text, item_id: 'msg_1' },
-      { type: 'response.output_item.done', output_index: 0, item },
-      { type: 'response.completed', response: { output: [item], usage: { input_tokens: 5, output_tokens: 2 } } },
-    ],
-    true,
-  )
-}
-function anthropicResponse() {
-  return claudeStream({ type: 'text', text: '' }, { type: 'text_delta', text }, 'end_turn')
-}
-function claudeStream(block, delta, stop) {
-  return sse(
-    [
-      {
-        type: 'message_start',
-        message: {
-          id: 'msg_1',
-          model: 'test-model',
-          type: 'message',
-          role: 'assistant',
-          content: [],
-          stop_reason: null,
-          usage: { input_tokens: 5, output_tokens: 0 },
-        },
-      },
-      { type: 'content_block_start', index: 0, content_block: block },
-      { type: 'content_block_delta', index: 0, delta },
-      { type: 'content_block_stop', index: 0 },
-      { type: 'message_delta', delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: 2 } },
-      { type: 'message_stop' },
-    ],
-    true,
-  )
-}
-function geminiResponse() {
-  return geminiStream([{ text }])
-}
-function geminiStream(parts) {
-  return new Response(
-    'data: ' +
-      JSON.stringify({
-        candidates: [{ index: 0, content: { role: 'model', parts }, finishReason: 'STOP' }],
-        usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 2 },
-      }) +
-      '\n\n',
-    { headers: { 'Content-Type': 'text/event-stream' } },
-  )
-}
-function ollamaResponse() {
-  return ollamaStream({ role: 'assistant', content: text })
-}
-function ollamaStream(message) {
-  return new Response(
-    JSON.stringify({
-      model: 'test-model',
-      message,
-      done: true,
-      done_reason: 'stop',
-      prompt_eval_count: 5,
-      eval_count: 2,
-    }) + '\n',
-    { headers: { 'Content-Type': 'application/x-ndjson' } },
-  )
-}
 
-const sdkReplies = {
-  compatible_chat: chatResponse,
-  openai_responses: responsesResponse,
-  anthropic: anthropicResponse,
-  gemini: geminiResponse,
-  groq: chatResponse,
-  ollama: ollamaResponse,
-  azure_v1_chat: chatResponse,
-  azure_v1_responses: responsesResponse,
-  azure_dated_chat: chatResponse,
-  deepseek: chatResponse,
-  openrouter: chatResponse,
-}
 for (const [kind, response] of Object.entries(sdkReplies)) {
   test('Direct SDK transport validates requests, text, usage and terminal events for ' + kind, async t => {
     const { provider, requests, endpoint } = setup(t, kind, response)
@@ -234,6 +146,76 @@ for (const [kind, response] of Object.entries(sdkReplies)) {
       )
   })
 }
+test('Official adapters accept HTTPS and loopback gateways without relaxing protocol or credential checks', () => {
+  for (const kind of ['openai_responses', 'anthropic', 'gemini', 'groq']) {
+    const endpoint = modelEndpoint(editModelProfile(undefined, kind))
+    const valid = changes => EndpointProfileSchema.safeParse({ ...endpoint, ...changes }).success
+    for (const baseUrl of [
+      'https://proxy.example.com:8443/Team-A/provider/v1/',
+      'http://localhost:9000/proxy',
+      'http://127.0.0.1/v1',
+      'http://[::1]:8080/team',
+    ]) {
+      assert.ok(valid({ baseUrl }), kind + ' ' + baseUrl)
+      assert.ok(!valid({ baseUrl, auth: 'none' }))
+      assert.ok(!valid({ baseUrl, auth: endpoint.auth === 'bearer' ? 'api_key' : 'bearer' }))
+      assert.ok(!valid({ baseUrl, protocol: 'ollama' }))
+    }
+    for (const baseUrl of [
+      'http://proxy.example.com',
+      'http://localhost.example.com',
+      'http://127.1',
+      'https://user@proxy.example.com',
+      'https://proxy.example.com/a/../b',
+      'https://proxy.example.com//other.test',
+      'https://proxy.example.com/a%2fb',
+      'https://proxy.example.com/v1?token=secret',
+      'https://proxy.example.com/v1#fragment',
+      'https://proxy.example.com/v1/models',
+    ])
+      assert.ok(!valid({ baseUrl }), kind + ' ' + baseUrl)
+  }
+  const azure = editModelProfile(undefined, 'azure')
+  assert.throws(() => modelEndpoint({ ...azure, endpoint: 'http://localhost', azureDeployment: 'demo' }), {
+    code: 'invalid_contract',
+  })
+})
+
+test('Gateway discovery and SDK inference retain the full path prefix and exactly one configured version', async t => {
+  for (const [kind, baseUrl, apiPath, operation] of [
+    ['openai_responses', 'https://proxy.example.com/openai/v1/', '/openai/v1', '/responses'],
+    ['anthropic', 'https://proxy.example.com/anthropic', '/anthropic/v1', '/messages'],
+    ['anthropic', 'http://[::1]:8000/tenant/anthropic/v1/', '/tenant/anthropic/v1', '/messages'],
+    ['anthropic', 'https://proxy.example.com/v1', '/v1', '/messages'],
+    [
+      'gemini',
+      'https://proxy.example.com/gemini/v1beta/',
+      '/gemini/v1beta',
+      '/models/test-model:streamGenerateContent?alt=sse',
+    ],
+    ['gemini', 'http://localhost:8888/google', '/google', '/models/test-model:streamGenerateContent?alt=sse'],
+    ['groq', 'https://proxy.example.com/team/groq/openai/v1/', '/team/groq/openai/v1', '/chat/completions'],
+    ['groq', 'http://127.0.0.1:8080/groq', '/groq', '/chat/completions'],
+  ]) {
+    const { provider, requests, endpoint } = setup(t, kind, sdkReplies[kind], { baseUrl })
+    const origin = new URL(baseUrl).origin
+    assert.equal(generationPath(endpoint), apiPath + operation)
+    const events = await Array.fromAsync(provider.stream(invocation(), undefined, 'none'))
+    assert.equal(events.at(-1).type, 'completed', baseUrl + ' ' + JSON.stringify(events))
+    assert.equal(requests.length, 1)
+    assert.equal(requests[0].url, origin + apiPath + operation)
+    assert.equal(requests[0].init.method, 'POST')
+    const discovery = await listModels(endpoint, token, new AbortController().signal, async (url, init) => {
+      assert.equal(url, origin + apiPath + '/models')
+      assert.equal(init.method, 'GET')
+      for (const key of ['authorization', 'x-api-key', 'x-goog-api-key'])
+        assert.equal(init.headers.get(key), requests[0].init.headers.get(key))
+      return Response.json({ data: [{ id: 'test-model' }] })
+    })
+    assert.deepEqual(discovery, ['test-model'])
+  }
+})
+
 test('HTTP errors retain status, bound and redact the message, and only retry temporary failures', async t => {
   for (const [status, code, expected] of [
     [401, 'invalid_api_key', 'auth'],
